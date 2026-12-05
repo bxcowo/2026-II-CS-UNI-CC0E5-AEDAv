@@ -13,6 +13,7 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -553,17 +554,26 @@ public:
      */
     void save(std::ostream& os) const {
         auto lock = readLock();
-        os << "graph " << directed << ' ' << dimension << ' ' << m_vertices.size() << ' ' << m_edges << '\n';
+        // El formato no debe depender del estado del stream (boolalpha, precision, ...)
+        const std::ios_base::fmtflags flags = os.flags();
+        const std::streamsize precision = os.precision();
+        os.flags(std::ios_base::dec);
+        os.precision(std::numeric_limits<double>::max_digits10);
+
+        os << "graph " << int(directed) << ' ' << dimension << ' ' << m_vertices.size() << ' ' << m_edges << '\n';
         for (const auto& [ref, vertex] : m_vertices) {
             os << "v " << ref << ' ';
             graph_detail::WriteText(os, vertex.node.getValue());
-            os << ' ' << vertex.pos.has_value();
+            os << ' ' << int(vertex.pos.has_value());
             if (vertex.pos)
                 for (double c : *vertex.pos) os << ' ' << c;
             os << '\n';
         }
         forEachEdgeUnlocked([&](Ref u, Ref v, Weight w) { os << "e " << u << ' ' << v << ' ' << w << '\n'; });
         os << "end\n";
+
+        os.flags(flags);
+        os.precision(precision);
     }
 
     /**
@@ -576,11 +586,11 @@ public:
      */
     void load(std::istream& is) {
         std::string word;
-        bool fileDirected = false;
+        int fileDirected = 0;
         size_t dim = 0, vertexTotal = 0, edgeTotal = 0;
         if (!(is >> word >> fileDirected >> dim >> vertexTotal >> edgeTotal) || word != "graph")
             throw std::runtime_error("Graph::load: cabecera invalida");
-        if (fileDirected != directed || dim != dimension)
+        if (bool(fileDirected) != directed || dim != dimension)
             throw std::runtime_error("Graph::load: el archivo es de otro tipo de grafo");
 
         VertexMap vertices;
@@ -590,7 +600,7 @@ public:
                 if (word == "v") {
                     Ref ref{};
                     value_type value{};
-                    bool hasPos = false;
+                    int hasPos = 0;
                     is >> ref;
                     graph_detail::ReadText(is, value);
                     is >> hasPos;
