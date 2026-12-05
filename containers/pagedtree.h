@@ -26,6 +26,7 @@
 #include "mixins.h"
 #include "../utilities/binaryio.h"
 #include "../utilities/printcolored.h"
+#include "../utilities/rwlock.h"
 
 /**
  * @defgroup trees Arboles paginados
@@ -68,7 +69,7 @@ concept PagedNode = requires(Page page, const Page cpage, std::ostream& os, std:
  * Hay dos mutex:
  * - @c m_mutex (recursivo, heredado de ContainerCore), que los mixins toman
  *   mientras recorren el contenedor;
- * - @c m_rw (`std::shared_mutex`), que distingue lectores de escritores.
+ * - @c m_rw (WriterPreferringRWLock), que distingue lectores de escritores.
  *
  * Los **lectores** (size, find, range, search, save, ...) toman solo un
  * `shared_lock` sobre @c m_rw, asi que varios pueden ejecutarse a la vez.
@@ -80,9 +81,8 @@ concept PagedNode = requires(Page page, const Page cpage, std::ostream& os, std:
  *
  * **Preferencia de escritores.** El `std::shared_mutex` de glibc favorece a
  * los lectores: con lectores continuos, un escritor podria esperar
- * indefinidamente (inanicion). Por eso el escritor anuncia que espera en
- * @c m_writersWaiting y los lectores nuevos aguardan (con `atomic::wait`) a que
- * ese escritor tome el lock antes de pedir el suyo.
+ * indefinidamente (inanicion). WriterPreferringRWLock hace que los lectores
+ * nuevos esperen a que un escritor pendiente tome el lock.
  *
  * @c m_rw no es recursivo: dentro de un metodo que ya tiene el lock se usan las
  * versiones sin lock (checkInvariants(), clearUnlocked(), ...). Por la
@@ -106,7 +106,7 @@ public:
     using typename Parent::ForwardIterator;
     using Page       = typename Traits::Page;                 ///< Tipo de pagina.
     using PagePtr    = Page*;                                 ///< Puntero a pagina.
-    using ReadLock   = std::shared_lock<std::shared_mutex>;   ///< Lock de lector.
+    using ReadLock   = std::shared_lock<WriterPreferringRWLock>;  ///< Lock de lector.
 
     static_assert(PagedNode<Page>, "Traits::Page no cumple el concepto PagedNode");
 
@@ -116,7 +116,7 @@ public:
     /// Lock de escritor: primero el mutex recursivo y luego el exclusivo.
     struct WriteLock {
         std::unique_lock<std::recursive_mutex> core;  ///< m_mutex de ContainerCore.
-        std::unique_lock<std::shared_mutex>    rw;    ///< m_rw en modo exclusivo.
+        std::unique_lock<WriterPreferringRWLock> rw;  ///< m_rw en modo exclusivo.
     };
 
 protected:
@@ -124,8 +124,7 @@ protected:
     PagePtr m_root  = nullptr;            ///< Raiz (nullptr si esta vacio).
     size_t  m_size  = 0;                  ///< Numero de elementos.
     size_t  m_order = 3;                  ///< Orden (maximo de hijos o de entradas).
-    mutable std::shared_mutex m_rw;       ///< Lectores/escritor.
-    mutable std::atomic<int>  m_writersWaiting{0};  ///< Escritores esperando m_rw.
+    mutable WriterPreferringRWLock m_rw;  ///< Lectores/escritor con preferencia de escritores.
 
     /// @param order orden ya validado por el arbol concreto.
     explicit BasePagedTree(size_t order) : m_order(order) {}
@@ -136,19 +135,12 @@ protected:
     BasePagedTree& operator=(const BasePagedTree&) = delete;
 
     /// Toma el lock de lector; antes cede el paso a un escritor que este esperando.
-    ReadLock readLock() const {
-        for (int waiting; (waiting = m_writersWaiting.load()) > 0; )
-            m_writersWaiting.wait(waiting);
-        return ReadLock(m_rw);
-    }
+    ReadLock readLock() const { return ReadLock(m_rw); }
 
     /// Toma el lock de escritor (m_mutex y luego m_rw) con preferencia sobre lectores nuevos.
     WriteLock writeLock() const {
         std::unique_lock core(m_mutex);
-        m_writersWaiting.fetch_add(1);
         std::unique_lock rw(m_rw);
-        if (m_writersWaiting.fetch_sub(1) == 1)
-            m_writersWaiting.notify_all();
         return WriteLock{std::move(core), std::move(rw)};
     }
 
