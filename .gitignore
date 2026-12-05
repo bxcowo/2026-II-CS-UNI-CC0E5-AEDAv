@@ -72,3 +72,10 @@ main
 
 # Archivos de texto generados
 *.txt
+
+# Salidas de las demos (persistencia binaria y visor VTK) y documentacion generada
+*.bin
+*.png
+docs/html/
+docs/latex/
+!CMakeLists.txt
