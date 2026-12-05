@@ -68,8 +68,16 @@ public:
         delete[] m_keys;
     }
 
-    /// m: minimo de entradas en una pagina que no es raiz (~40% de M, y m <= M/2).
-    static size_t minFill(size_t order) { return std::max<size_t>(1, order * 2 / 5); }
+    /**
+     * @brief m: minimo de entradas en una pagina que no es raiz.
+     *
+     * Se usa ceil(0.4 M), el valor que Beckmann et al. (1990) encontraron mejor,
+     * acotado a M/2 como exige Guttman (para que un split de M + 1 entradas
+     * siempre deje dos grupos validos). Ej.: M = 3 -> 1, M = 4 -> 2, M = 8 -> 4.
+     */
+    static size_t minFill(size_t order) {
+        return std::max<size_t>(1, std::min(order / 2, (2 * order + 4) / 5));
+    }
     /// m para esta pagina.
     size_t minEntries() const { return minFill(m_order); }
     /// true si tiene M + 1 entradas y debe partirse.
