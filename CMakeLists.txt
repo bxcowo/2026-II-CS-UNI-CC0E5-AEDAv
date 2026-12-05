@@ -28,6 +28,8 @@ if (AED_WITH_VTK)
         CommonCore
         CommonDataModel
         CommonColor
+        FiltersCore
+        FiltersSources
         RenderingCore
         RenderingOpenGL2
         RenderingFreeType

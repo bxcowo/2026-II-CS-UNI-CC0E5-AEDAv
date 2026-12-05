@@ -101,6 +101,20 @@ inline void AddTitle(vtkRenderer* renderer, const std::string& title, int height
     renderer->AddActor2D(text);
 }
 
+/// Guarda en @p path lo que muestra @p window.
+inline void SavePNG(vtkRenderWindow* window, const std::string& path) {
+    vtkNew<vtkWindowToImageFilter> capture;
+    capture->SetInput(window);
+    capture->SetInputBufferTypeToRGB();
+    capture->ReadFrontBufferOff();
+    capture->Update();
+
+    vtkNew<vtkPNGWriter> writer;
+    writer->SetFileName(path.c_str());
+    writer->SetInputConnection(capture->GetOutputPort());
+    writer->Write();
+}
+
 /// Renderiza, guarda el PNG si se pidio y abre la ventana si es interactivo.
 inline void Present(vtkRenderWindow* window, vtkRenderWindowInteractor* interactor, const VtkViewOptions& options) {
     window->SetSize(options.width, options.height);
@@ -108,18 +122,7 @@ inline void Present(vtkRenderWindow* window, vtkRenderWindowInteractor* interact
     if (!options.interactive) window->SetOffScreenRendering(1);
     window->Render();
 
-    if (!options.pngPath.empty()) {
-        vtkNew<vtkWindowToImageFilter> capture;
-        capture->SetInput(window);
-        capture->SetInputBufferTypeToRGB();
-        capture->ReadFrontBufferOff();
-        capture->Update();
-
-        vtkNew<vtkPNGWriter> writer;
-        writer->SetFileName(options.pngPath.c_str());
-        writer->SetInputConnection(capture->GetOutputPort());
-        writer->Write();
-    }
+    if (!options.pngPath.empty()) SavePNG(window, options.pngPath);
 
     if (options.interactive && interactor) {
         interactor->Initialize();
