@@ -8,6 +8,11 @@
 #include <utility>
 #include <sstream>
 #include <unordered_map>
+#include <algorithm>
+#include <atomic>
+#include <functional>
+#include <random>
+#include <set>
 #include "foreach.h"
 #include "containers/vector.h"
 #include "containers/linkedlist.h"
@@ -20,6 +25,9 @@
 #include "containers/map.h"
 #include "containers/merkletree.h"
 #include "containers/btree.h"
+#include "containers/bplustree.h"
+#include "containers/rtree.h"
+#include "utilities/vtkviewer.h"
 #include "utilities/printcolored.h"
 #include "Demos.h"
 using namespace std;
@@ -986,6 +994,45 @@ void TestBTree(TreeContainer &tree, const string &filename) {
          << ", begin() == end(): " << (empty_tree.begin() == empty_tree.end()) << endl;
 }
 
+// Guarda el arbol en binario, lo relee y verifica que la forma sea la misma.
+// Tambien prueba que un archivo de otro tipo se rechace.
+template <typename TreeContainer>
+void TestBinaryRoundTrip(const TreeContainer &tree, const string &filename) {
+    {
+        ofstream out(filename, ios::binary | ios::trunc);
+        tree.saveBinary(out);
+    }
+
+    TreeContainer loaded;
+    ifstream in(filename, ios::binary);
+    loaded.loadBinary(in);
+    in.close();
+
+    bool same = loaded.size() == tree.size() && loaded.height() == tree.height()
+             && loaded.order() == tree.order();
+    auto it = tree.begin();
+    for (const auto &node : loaded) {
+        if (it == tree.end() || !((*it).getValue() == node.getValue()) || (*it).getRef() != node.getRef()) {
+            same = false;
+            break;
+        }
+        ++it;
+    }
+
+    cout << "Persistencia binaria (" << filename << "): " << loaded.size()
+         << " elementos, altura " << loaded.height()
+         << ", misma forma y contenido: " << boolalpha << (same && it == tree.end())
+         << ", valido: " << loaded.isValid() << endl;
+
+    // Un archivo de texto no es un arbol binario valido
+    istringstream wrong("[(1,1),(2,2)]");
+    try {
+        loaded.loadBinary(wrong);
+    } catch (const runtime_error &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+}
+
 void DemoBTree() {
     cout << "\n";
     PrintColored(cout, "Pruebas para BTree ascendente", Color::Yellow);
@@ -996,4 +1043,468 @@ void DemoBTree() {
     PrintColored(cout, "Pruebas para BTree descendente", Color::Yellow);
     BTree<BTreeDescTraits<TX>> desc_tree;
     TestBTree(desc_tree, "btree_desc.txt");
+
+    cout << "\n";
+    PrintColored(cout, "Persistencia binaria del BTree", Color::Yellow);
+    BTree<BTreeAscTraits<TX>> stored(4);
+    for (TX value = 1; value <= 200; ++value)
+        stored.insert((value * 37) % 211, Ref(value));
+    PrintBTreeStatus(stored);
+    TestBinaryRoundTrip(stored, "btree_asc.bin");
+}
+
+// Compara un arbol B+ contra std::multiset con operaciones aleatorias
+// (semilla fija) y verifica las invariantes despues de cada una.
+template <typename TreeContainer>
+void TestBPlusStress(size_t order, size_t operations, unsigned seed) {
+    using Compare = typename TreeContainer::Compare;
+    auto byValue = [](const pair<TX, Ref> &a, const pair<TX, Ref> &b) { return Compare()(a.first, b.first); };
+    multiset<pair<TX, Ref>, decltype(byValue)> reference(byValue);
+
+    TreeContainer tree(order);
+    mt19937 rng(seed);
+    vector<pair<TX, Ref>> live;
+    Ref nextRef = 0;
+    bool valid = true;
+
+    for (size_t op = 0; op < operations && valid; ++op) {
+        if (live.empty() || rng() % 3) {
+            const TX value = TX(rng() % 100);
+            tree.insert(value, ++nextRef);
+            reference.insert({value, nextRef});
+            live.push_back({value, nextRef});
+        } else {
+            const size_t pick = rng() % live.size();
+            const auto victim = live[pick];
+            live.erase(live.begin() + long(pick));
+            tree.remove(victim.first, victim.second);
+            auto it = reference.lower_bound({victim.first, 0});
+            while (it->second != victim.second) ++it;
+            reference.erase(it);
+        }
+        valid = tree.isValid() && tree.size() == reference.size();
+    }
+
+    auto expected = reference.begin();
+    for (const auto &node : tree) {
+        if (expected == reference.end() || node.getValue() != expected->first || node.getRef() != expected->second) {
+            valid = false;
+            break;
+        }
+        ++expected;
+    }
+
+    cout << "Estres orden " << order << ": " << operations << " operaciones, "
+         << tree.size() << " claves, altura " << tree.height()
+         << ", igual a std::multiset y valido: " << boolalpha << valid << endl;
+}
+
+template <typename TreeContainer>
+void TestBPlusTree(TreeContainer &tree, const string &filename, TX lo, TX hi) {
+    ofstream(filename, ios::trunc).close();
+
+    const vector<pair<TX, Ref>> values = {
+        {8, 18}, {3, 13}, {10, 20}, {1, 11}, {6, 16},
+        {14, 24}, {4, 14}, {7, 17}, {13, 23}
+    };
+
+    // Insercion y persistencia en texto (solo se guardan las hojas)
+    TestContainer(tree, values, filename);
+
+    cout << "Arbol B+ tras insertar (las paginas internas solo tienen separadores):" << endl;
+    tree.PrintVertical();
+    tree.PrintLeaves();
+    PrintBTreeStatus(tree);
+    cout << "Hojas: " << tree.leafCount() << endl;
+
+    // Recorridos por la lista de hojas en ambos sentidos y FirstThat
+    TestTraversal(tree);
+
+    // Busqueda puntual
+    for (TX value : {6, 9}) {
+        auto found = tree.find(value);
+        cout << "find(" << value << "): ";
+        if (found) cout << *found << endl;
+        else cout << "no existe" << endl;
+    }
+
+    // Consulta por rango sobre la lista de hojas
+    cout << "range(" << lo << ", " << hi << "): [";
+    size_t visited = tree.range(lo, hi, [](const auto &node) { cout << node << " "; });
+    cout << "] -> " << visited << " elementos" << endl;
+
+    cout << "Desde lower_bound(" << lo << "): [";
+    for (auto it = tree.lower_bound(lo); it != tree.end(); ++it)
+        cout << *it << " ";
+    cout << "]" << endl;
+
+    // Lectura con otro orden: el archivo de texto no depende de la forma
+    TreeContainer new_tree(4);
+    ifstream in(filename);
+    in >> new_tree;
+    in.close();
+    cout << "Arbol B+ leido desde archivo (orden 4): " << new_tree << endl;
+    new_tree.PrintVertical();
+    PrintBTreeStatus(new_tree);
+
+    TestBTreeOrders<TreeContainer>(values);
+    TestBTreeDuplicates<TreeContainer>();
+
+    // Eliminaciones con prestamos y fusiones de hojas y de paginas internas
+    TreeContainer removal(3);
+    for (TX value = 1; value <= 12; ++value)
+        removal.insert(value, Ref(value));
+    cout << "\nArbol B+ de orden 3 con 1..12:" << endl;
+    removal.PrintVertical();
+    removal.PrintLeaves();
+
+    for (TX value : {12, 1, 2, 7, 8}) {
+        removal.remove(value);
+        cout << "Tras eliminar " << value << ":" << endl;
+        removal.PrintVertical();
+        removal.PrintLeaves();
+        PrintBTreeStatus(removal);
+    }
+
+    try {
+        removal.remove(999);
+    } catch (const out_of_range &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+
+    // Copia, movimiento y persistencia binaria
+    TreeContainer copied(removal);
+    copied.insert(20, 20);
+    cout << "\nCopia con 20 agregado: " << copied << endl;
+    cout << "Original sin cambios:  " << removal << endl;
+    TreeContainer moved(std::move(copied));
+    cout << "Tras mover la copia: " << moved << ", copia vacia: " << boolalpha << copied.empty() << endl;
+
+    TreeContainer large(5);
+    for (TX value = 1; value <= 1000; ++value)
+        large.insert(value, Ref(value));
+    cout << "\n1000 claves insertadas" << endl;
+    PrintBTreeStatus(large);
+    TestBinaryRoundTrip(large, filename.substr(0, filename.find('.')) + ".bin");
+
+    for (TX value = 2; value <= 1000; value += 2)
+        large.remove(value);
+    cout << "Tras eliminar los pares" << endl;
+    PrintBTreeStatus(large);
+
+    for (size_t order : {3, 4, 7})
+        TestBPlusStress<TreeContainer>(order, 2000, unsigned(order) * 17u);
+
+    TreeContainer empty_tree;
+    cout << "Arbol B+ vacio: " << empty_tree
+         << ", begin() == end(): " << (empty_tree.begin() == empty_tree.end()) << endl;
+}
+
+void DemoBPlusTree() {
+    cout << "\n";
+    PrintColored(cout, "Pruebas para BPlusTree ascendente", Color::Yellow);
+    BPlusTree<BPlusTreeAscTraits<TX>> asc_tree;
+    TestBPlusTree(asc_tree, "bplustree_asc.txt", 4, 10);
+
+    cout << "\n";
+    PrintColored(cout, "Pruebas para BPlusTree descendente", Color::Yellow);
+    BPlusTree<BPlusTreeDescTraits<TX>> desc_tree;
+    TestBPlusTree(desc_tree, "bplustree_desc.txt", 10, 4);
+}
+
+using Rect2 = Rect<double, 2>;
+using Rect3 = Rect<double, 3>;
+
+// Rectangulos aleatorios (semilla fija) dentro de [0, 100]^Dim
+template <size_t Dim>
+vector<pair<Rect<double, Dim>, Ref>> RandomRects(size_t count, unsigned seed, double maxSide) {
+    mt19937 rng(seed);
+    uniform_real_distribution<double> position(0.0, 100.0), side(0.5, maxSide);
+    vector<pair<Rect<double, Dim>, Ref>> rects;
+    for (size_t i = 0; i < count; ++i) {
+        typename Rect<double, Dim>::Point lo, hi;
+        for (size_t d = 0; d < Dim; ++d) {
+            lo[d] = round(position(rng));
+            hi[d] = lo[d] + round(side(rng));
+        }
+        rects.push_back({Rect<double, Dim>::box(lo, hi), Ref(i + 1)});
+    }
+    return rects;
+}
+
+template <typename TreeContainer>
+void PrintRTreeStatus(const TreeContainer &tree) {
+    cout << "M: " << tree.order() << ", m: " << tree.minFill()
+         << ", altura: " << tree.height() << ", entradas: " << tree.size()
+         << ", splits: " << tree.splitCount()
+         << ", valido: " << boolalpha << tree.isValid() << endl;
+}
+
+// Refs de las entradas que devuelve una consulta, ordenadas
+template <typename Nodes>
+vector<Ref> SortedRefs(const Nodes &nodes) {
+    vector<Ref> refs;
+    for (const auto &node : nodes) refs.push_back(node.getRef());
+    sort(refs.begin(), refs.end());
+    return refs;
+}
+
+template <typename TreeContainer>
+void TestRTreeQuality(const string &name, const vector<pair<typename TreeContainer::Box, Ref>> &rects) {
+    TreeContainer tree(8);
+    for (const auto &[box, ref] : rects) tree.insert(box, ref);
+
+    // Consultas aleatorias comparadas contra una busqueda lineal
+    mt19937 rng(7);
+    uniform_real_distribution<double> position(0.0, 90.0);
+    size_t mismatches = 0, found = 0;
+    for (int q = 0; q < 100; ++q) {
+        typename TreeContainer::Point lo, hi;
+        for (size_t d = 0; d < TreeContainer::Box::dimension; ++d) {
+            lo[d] = position(rng);
+            hi[d] = lo[d] + 10.0;
+        }
+        const auto window = TreeContainer::Box::box(lo, hi);
+        vector<Ref> expected;
+        for (const auto &[box, ref] : rects)
+            if (box.overlaps(window)) expected.push_back(ref);
+        sort(expected.begin(), expected.end());
+        const auto got = SortedRefs(tree.query(window));
+        found += got.size();
+        mismatches += got != expected;
+    }
+
+    cout << "Split " << name << ": altura " << tree.height()
+         << ", splits " << tree.splitCount()
+         << ", area total de MBR internos " << tree.coverage()
+         << ", 100 consultas (" << found << " resultados) iguales a busqueda lineal: "
+         << boolalpha << (mismatches == 0) << ", valido: " << tree.isValid() << endl;
+}
+
+void DemoRTree() {
+    cout << "\n";
+    PrintColored(cout, "Pruebas para RTree 2D (split cuadratico de Guttman)", Color::Yellow);
+
+    QuadraticRTree<double, 2> tree(4);
+    tree.setSplitObserver([](const Rect2 &a, const Rect2 &b, size_t level) {
+        cout << "  split en nivel " << level << ": " << a << " | " << b << endl;
+    });
+
+    const vector<pair<Rect2, Ref>> rects = {
+        {Rect2::box({1, 1}, {3, 4}), 1},     {Rect2::box({2, 6}, {5, 8}), 2},
+        {Rect2::box({8, 1}, {10, 3}), 3},    {Rect2::box({12, 12}, {14, 15}), 4},
+        {Rect2::box({6, 5}, {7, 7}), 5},     {Rect2::box({15, 2}, {18, 4}), 6},
+        {Rect2::box({11, 6}, {13, 9}), 7},   {Rect2::box({16, 10}, {19, 13}), 8},
+        {Rect2::box({3, 12}, {6, 14}), 9},   {Rect2::point({9, 9}), 10},
+        {Rect2::box({1, 16}, {4, 19}), 11},  {Rect2::box({7, 15}, {9, 18}), 12},
+    };
+
+    ofstream("rtree.txt", ios::trunc).close();
+    cout << "Insercion (ChooseLeaf -> split -> AdjustTree):" << endl;
+    TestContainer(tree, rects, "rtree.txt");
+    tree.PrintVertical();
+    PrintRTreeStatus(tree);
+    if (auto box = tree.bounds()) cout << "MBR de la raiz: " << *box << endl;
+
+    cout << "Recorrido por las hojas: [";
+    tree.call(PrintNode<QuadraticRTree<double, 2>::Node>, cout);
+    cout << "]" << endl;
+
+    // Consultas espaciales
+    const Rect2 window = Rect2::box({0, 0}, {8, 8});
+    cout << "search" << window << " (solapamiento): [";
+    tree.search(window, [](const auto &node) { cout << node << " "; });
+    cout << "]" << endl;
+
+    cout << "contained" << window << ": [";
+    tree.contained(window, [](const auto &node) { cout << node << " "; });
+    cout << "]" << endl;
+
+    cout << "searchPoint(9 9): [";
+    tree.searchPoint({9, 9}, [](const auto &node) { cout << node << " "; });
+    cout << "]" << endl;
+
+    // Persistencia en texto: se reinserta, la forma puede cambiar
+    QuadraticRTree<double, 2> from_text(4);
+    ifstream in("rtree.txt");
+    in >> from_text;
+    in.close();
+    cout << "RTree leido desde archivo: " << from_text.size() << " entradas, valido: "
+         << boolalpha << from_text.isValid() << endl;
+
+    // Borrado con CondenseTree: las paginas con menos de m entradas se
+    // eliminan y sus entradas se reinsertan en su nivel
+    tree.setSplitObserver(nullptr);
+    for (Ref ref : {1, 2, 5, 10}) {
+        const auto &entry = rects[size_t(ref - 1)];
+        tree.remove(entry.first, entry.second);
+        cout << "Tras eliminar #" << ref << " " << entry.first << ":" << endl;
+        tree.PrintVertical();
+        PrintRTreeStatus(tree);
+    }
+
+    try {
+        tree.remove(Rect2::point({50, 50}));
+    } catch (const out_of_range &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+
+    TestBinaryRoundTrip(tree, "rtree.bin");
+
+    // Copia y movimiento
+    QuadraticRTree<double, 2> copied(tree);
+    copied.insert(Rect2::box({20, 20}, {22, 22}), 99);
+    cout << "Copia con #99: " << copied.size() << " entradas; original: " << tree.size() << endl;
+    QuadraticRTree<double, 2> moved(std::move(copied));
+    cout << "Tras mover la copia: " << moved.size() << " entradas, copia vacia: " << copied.empty() << endl;
+
+    cout << "\n";
+    PrintColored(cout, "RTree: split cuadratico vs lineal (2000 rectangulos)", Color::Yellow);
+    const auto many = RandomRects<2>(2000, 42, 6.0);
+    TestRTreeQuality<QuadraticRTree<double, 2>>(QuadraticSplit::name, many);
+    TestRTreeQuality<LinearRTree<double, 2>>(LinearSplit::name, many);
+
+    cout << "\n";
+    PrintColored(cout, "RTree: estres con borrados (CondenseTree)", Color::Yellow);
+    for (size_t order : {3, 5, 8}) {
+        QuadraticRTree<double, 2> stress(order);
+        mt19937 rng{unsigned(order)};
+        vector<pair<Rect2, Ref>> live;
+        bool valid = true;
+        size_t step = 0;
+        for (const auto &entry : RandomRects<2>(1500, unsigned(order) + 100, 8.0)) {
+            stress.insert(entry.first, entry.second);
+            live.push_back(entry);
+            if (++step % 3 == 0) {
+                const size_t pick = rng() % live.size();
+                stress.remove(live[pick].first, live[pick].second);
+                live.erase(live.begin() + long(pick));
+            }
+            valid = valid && stress.isValid() && stress.size() == live.size();
+        }
+        cout << "M = " << order << ": " << step << " inserciones, " << step / 3
+             << " borrados, altura " << stress.height() << ", valido en cada paso: " << boolalpha << valid << endl;
+    }
+
+    cout << "\n";
+    PrintColored(cout, "RTree 3D", Color::Yellow);
+    QuadraticRTree<double, 3> cube(5);
+    for (const auto &[box, ref] : RandomRects<3>(60, 3, 12.0))
+        cube.insert(box, ref);
+    PrintRTreeStatus(cube);
+    const Rect3 room = Rect3::box({0, 0, 0}, {40, 40, 40});
+    cout << "Entradas que tocan " << room << ": " << cube.query(room).size() << endl;
+    TestBinaryRoundTrip(cube, "rtree3d.bin");
+}
+
+// Varios hilos escriben y leen el mismo arbol a la vez. Los lectores usan el
+// lock compartido (pueden trabajar en paralelo) y los escritores el exclusivo.
+template <typename TreeContainer, typename Insert, typename Remove, typename Read>
+void TestTreeConcurrency(const string &name, TreeContainer &tree, Insert insert, Remove remove, Read read) {
+    const size_t PerThread = 400;
+    atomic<bool>   writing{true};
+    atomic<size_t> reads{0};
+
+    vector<thread> readers;
+    for (TX r = 0; r < NThreads; ++r) {
+        readers.emplace_back([&, r] {
+            size_t i = size_t(r);
+            while (writing.load()) {
+                read(tree, i++);
+                reads.fetch_add(1);
+            }
+        });
+    }
+
+    vector<thread> writers;
+    for (TX w = 0; w < NThreads; ++w) {
+        writers.emplace_back([&, w] {
+            for (size_t i = 0; i < PerThread; ++i)
+                insert(tree, size_t(w) * PerThread + i);
+            // Cada escritor borra la mitad de lo que inserto
+            for (size_t i = 0; i < PerThread; i += 2)
+                remove(tree, size_t(w) * PerThread + i);
+        });
+    }
+
+    for (auto &writer : writers) writer.join();
+    writing.store(false);
+    for (auto &reader : readers) reader.join();
+
+    const size_t expected = size_t(NThreads) * PerThread / 2;
+    cout << name << ": " << NThreads << " escritores y " << NThreads << " lectores, "
+         << reads.load() << " lecturas; elementos " << tree.size() << " (esperado " << expected
+         << "), valido: " << boolalpha << tree.isValid() << endl;
+}
+
+void DemoTreeConcurrency() {
+    cout << "\n";
+    PrintColored(cout, "Concurrencia lectores/escritor en arboles paginados", Color::Yellow);
+
+    BTree<BTreeAscTraits<TX>> btree(5);
+    TestTreeConcurrency("BTree", btree,
+        [](auto &t, size_t i) { t.insert(TX(i), Ref(i)); },
+        [](auto &t, size_t i) { t.remove(TX(i), Ref(i)); },
+        [](const auto &t, size_t i) { (void)t.find(TX(i % 2000)); });
+
+    BPlusTree<BPlusTreeAscTraits<TX>> bplus(5);
+    TestTreeConcurrency("BPlusTree", bplus,
+        [](auto &t, size_t i) { t.insert(TX(i), Ref(i)); },
+        [](auto &t, size_t i) { t.remove(TX(i), Ref(i)); },
+        [](const auto &t, size_t i) { t.range(TX(i % 2000), TX(i % 2000 + 50), [](const auto &) {}); });
+
+    auto cell = [](size_t i) {
+        const double x = double(i % 50) * 2.0, y = double(i / 50) * 2.0;
+        return Rect2::box({x, y}, {x + 1.5, y + 1.5});
+    };
+    QuadraticRTree<double, 2> rtree(6);
+    TestTreeConcurrency("RTree", rtree,
+        [&](auto &t, size_t i) { t.insert(cell(i), Ref(i)); },
+        [&](auto &t, size_t i) { t.remove(cell(i), Ref(i)); },
+        [&](const auto &t, size_t i) { t.search(Rect2::box({double(i % 90), 0}, {double(i % 90) + 10, 80}), [](const auto &) {}); });
+}
+
+void DemoTreeVTK() {
+    cout << "\n";
+    PrintColored(cout, "Visualizacion con VTK", Color::Yellow);
+#ifdef AED_WITH_VTK
+    const bool interactive = VtkInteractiveRequested();
+
+    BTree<BTreeAscTraits<TX>> btree(3);
+    BPlusTree<BPlusTreeAscTraits<TX>> bplus(4);
+    for (TX value = 1; value <= 20; ++value) {
+        btree.insert(value, Ref(value));
+        bplus.insert(value, Ref(value));
+    }
+    ShowTreeGraph(btree, {"BTree de orden 3 con 1..20", "btree.png", interactive});
+    ShowTreeGraph(bplus, {"BPlusTree de orden 4 con 1..20 (rojo: lista de hojas)", "bplustree.png", interactive});
+
+    QuadraticRTree<double, 2> rtree(5);
+    for (const auto &[box, ref] : RandomRects<2>(80, 11, 9.0))
+        rtree.insert(box, ref);
+    ShowRTreeBoxes(rtree, {"RTree 2D (M = 5, split cuadratico): objetos y MBR por nivel", "rtree.png", interactive});
+    // Grafo de paginas de un R-tree mas pequeno: las internas muestran su nivel y su MBR
+    QuadraticRTree<double, 2> small(4);
+    for (const auto &[box, ref] : RandomRects<2>(30, 11, 9.0))
+        small.insert(box, ref);
+    using RPage = QuadraticRTree<double, 2>::Page;
+    ShowTreeGraph(small, {"RTree 2D (M = 4): paginas; hojas con las Ref de los objetos", "rtree_graph.png", interactive},
+                  [&](const RPage &page) {
+                      if (page.m_isLeaf) return small.pageLabel(page);
+                      ostringstream text;
+                      text << "N" << page.m_level << " " << page.mbr();
+                      return text.str();
+                  });
+
+    QuadraticRTree<double, 3> cube(5);
+    for (const auto &[box, ref] : RandomRects<3>(40, 5, 12.0))
+        cube.insert(box, ref);
+    ShowRTreeBoxes(cube, {"RTree 3D (M = 5)", "rtree3d.png", interactive});
+
+    cout << "Imagenes generadas: btree.png, bplustree.png, rtree.png, rtree_graph.png, rtree3d.png" << endl;
+    if (!interactive)
+        cout << "Para abrir las ventanas interactivas: AED_VTK_INTERACTIVE=1 ./build/main" << endl;
+#else
+    cout << "VTK no disponible en este build. Compile con CMake (make cmake) para generar las imagenes." << endl;
+#endif
 }

@@ -13,5 +13,9 @@ void DemoAVLTree();
 void DemoMap();
 void DemoMerkleTree();
 void DemoBTree();
+void DemoBPlusTree();
+void DemoRTree();
+void DemoTreeConcurrency();
+void DemoTreeVTK();
 
 #endif // __DEMOS_H__

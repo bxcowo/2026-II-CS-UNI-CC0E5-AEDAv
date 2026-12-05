@@ -4,8 +4,9 @@
 
 using namespace std;
 
-// Compilar asi: make
-// Ejecutar asi: ./main
+// Compilar asi: make            (sin VTK)
+//              make cmake      (con VTK, en build/)
+// Ejecutar asi: ./main  o  ./build/main
 int main() {
     DemoVector();
     DemoRaceCondition();
@@ -16,5 +17,9 @@ int main() {
     DemoMap();
     DemoMerkleTree();
     DemoBTree();
+    DemoBPlusTree();
+    DemoRTree();
+    DemoTreeConcurrency();
+    DemoTreeVTK();
     return 0;
 }
