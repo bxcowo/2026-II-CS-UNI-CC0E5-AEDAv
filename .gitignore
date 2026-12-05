@@ -79,3 +79,4 @@ main
 docs/html/
 docs/latex/
 !CMakeLists.txt
+!docs/images/*.png

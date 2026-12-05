@@ -45,10 +45,10 @@ public:
 template <typename Page, bool Reverse>
 class BTreeIterator : public GeneralIterator<BTreeIterator<Page, Reverse>, typename Page::Node> {
 public:
-    using Node    = typename Page::Node;
-    using PagePtr = Page*;
-    using MySelf  = BTreeIterator<Page, Reverse>;
-    using Parent  = GeneralIterator<MySelf, Node>;
+    using Node    = typename Page::Node;              ///< Elemento.
+    using PagePtr = Page*;                            ///< Puntero a pagina.
+    using MySelf  = BTreeIterator<Page, Reverse>;     ///< Este tipo.
+    using Parent  = GeneralIterator<MySelf, Node>;    ///< Base CRTP.
 
 private:
     PagePtr m_page = nullptr;
@@ -70,14 +70,17 @@ private:
     static size_t edgeSlot(PagePtr leaf) { return Reverse ? leaf->m_count - 1 : 0; }
 
 public:
+    /// Iterador en la clave @p slot de @p page (nullptr = fin).
     explicit BTreeIterator(PagePtr page = nullptr, size_t slot = 0) : Parent(page ? &page->m_keys[slot] : nullptr), m_page(page), m_slot(slot) {}
 
+    /// Primer elemento (o el ultimo si Reverse) del arbol con raiz @p root.
     static MySelf make(PagePtr root) {
         if (!root || root->m_count == 0) return MySelf(nullptr);
         PagePtr leaf = edgeLeaf(root);
         return MySelf(leaf, edgeSlot(leaf));
     }
 
+    /// Avanza al siguiente elemento en orden (subiendo por el padre si hace falta).
     MySelf& operator++() {
         if (!m_page) return *this;
 
@@ -175,6 +178,7 @@ protected:
     using Base::m_size;
     using Base::m_order;
 
+    /// Ajusta un orden menor que kMinOrder al minimo.
     static size_t fixOrder(size_t order) { return order < kMinOrder ? kMinOrder : order; }
 
     /// Inserta en el subarbol de @p page; devuelve la promocion si la pagina se partio.
@@ -187,7 +191,9 @@ protected:
     void repairChild(PagePtr parent, size_t slot);
     /// Si la raiz quedo vacia, su unico hijo pasa a ser la raiz.
     void shrinkRoot();
+    /// Elimina @p value (o el par exacto con @p ref); lanza std::out_of_range si no existe.
     void removeImpl(const value_type& value, std::optional<Ref> ref);
+    /// Verifica recursivamente las invariantes del subarbol de @p page dentro de [low, high].
     bool checkPage(PagePtr page, PagePtr parent, size_t depth, const Node* low, const Node* high,
                    std::optional<size_t>& leafDepth, size_t& total) const;
 

@@ -1,0 +1,91 @@
+# Doxyfile del repositorio: documenta los arboles paginados (B, B+ y R).
+# Generar con: make docs   (o: doxygen Doxyfile, o: cmake --build build --target docs)
+# Solo se listan las opciones que difieren de los valores por defecto.
+
+#---------------------------------------------------------------------------
+# Proyecto
+#---------------------------------------------------------------------------
+PROJECT_NAME           = "AEDAv - Arboles paginados"
+PROJECT_BRIEF          = "Arbol B, arbol B+ y R-tree con persistencia, concurrencia y visor VTK"
+OUTPUT_DIRECTORY       = docs
+OUTPUT_LANGUAGE        = Spanish
+INPUT_ENCODING         = UTF-8
+MARKDOWN_SUPPORT       = YES
+TAB_SIZE               = 4
+
+# Alias para documentar la complejidad: @complexity O(log n)
+ALIASES                = "complexity=@par Complejidad:^^"
+
+#---------------------------------------------------------------------------
+# Extraccion
+#---------------------------------------------------------------------------
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+HIDE_UNDOC_MEMBERS     = NO
+INTERNAL_DOCS          = NO
+SORT_MEMBER_DOCS       = NO
+JAVADOC_AUTOBRIEF      = NO
+INHERIT_DOCS           = YES
+
+#---------------------------------------------------------------------------
+# Entrada: solo los archivos de los arboles paginados y sus utilidades
+#---------------------------------------------------------------------------
+INPUT                  = docs/mainpage.md \
+                         containers/pagedtree.h \
+                         containers/keyedpage.h \
+                         containers/btree.h \
+                         containers/bplustree.h \
+                         containers/rtree.h \
+                         utilities/geometry.h \
+                         utilities/binaryio.h \
+                         utilities/vtkviewer.h
+FILE_PATTERNS          = *.h *.md
+RECURSIVE              = NO
+USE_MDFILE_AS_MAINPAGE = docs/mainpage.md
+IMAGE_PATH             = docs/images
+EXAMPLE_PATH           = .
+
+#---------------------------------------------------------------------------
+# Preprocesador: documentar el visor aunque VTK no este instalado
+#---------------------------------------------------------------------------
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = NO
+PREDEFINED             = AED_WITH_VTK
+
+#---------------------------------------------------------------------------
+# Advertencias
+#---------------------------------------------------------------------------
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = NO
+WARN_LOGFILE           = docs/doxygen-warnings.log
+
+#---------------------------------------------------------------------------
+# Salida
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+GENERATE_LATEX         = NO
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = NO
+REFERENCES_RELATION    = NO
+
+#---------------------------------------------------------------------------
+# Diagramas (Graphviz)
+#---------------------------------------------------------------------------
+HAVE_DOT               = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = NO
+GROUP_GRAPHS           = YES
+TEMPLATE_RELATIONS     = YES
+INCLUDE_GRAPH          = NO
+INCLUDED_BY_GRAPH      = NO
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
+DOT_GRAPH_MAX_NODES    = 60

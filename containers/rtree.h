@@ -462,6 +462,7 @@ protected:
     size_t        m_splits = 0;   ///< Splits realizados (estadistica).
     SplitObserver m_onSplit;      ///< Observador de splits (opcional).
 
+    /// Ajusta un orden menor que kMinOrder al minimo.
     static size_t fixOrder(size_t order) { return order < kMinOrder ? kMinOrder : order; }
 
     /// m para el orden actual.
@@ -598,6 +599,7 @@ protected:
         }
     }
 
+    /// Delete: FindLeaf, quitar la entrada y CondenseTree; lanza std::out_of_range si no existe.
     void removeImpl(const Box& box, std::optional<Ref> ref) {
         auto lock = this->writeLock();
         PagePtr leaf = nullptr;
@@ -609,6 +611,7 @@ protected:
         condenseTree(leaf);
     }
 
+    /// Verifica ocupacion, niveles, padre y MBR exactos del subarbol de @p page.
     bool checkPage(PagePtr page, PagePtr parent, size_t& total) const {
         if (!page || page->m_parent != parent || page->m_count > m_order) return false;
         if (page->m_isLeaf != (page->m_level == 0)) return false;
@@ -638,6 +641,7 @@ protected:
 
     const char* binaryTag() const override { return "RTR1"; }
 
+    /// Search generico: poda por solapamiento con la ventana y visita las hojas que cumplen @p match.
     template <typename Match, typename Visit>
     static size_t visitMatches(PagePtr page, Match match, Visit& visit) {
         if (!page) return 0;
@@ -655,13 +659,17 @@ protected:
         return visited;
     }
 
+    /// Criterio de search(): el rectangulo se solapa con la ventana.
     struct OverlapMatch {
-        Box window;
+        Box window;  ///< Ventana de consulta.
+        /// true si @p box se solapa con la ventana.
         bool operator()(const Box& box) const { return box.overlaps(window); }
     };
 
+    /// Criterio de contained(): el rectangulo esta dentro de la ventana.
     struct ContainedMatch {
-        Box window;
+        Box window;  ///< Ventana de consulta.
+        /// true si @p box queda dentro de la ventana.
         bool operator()(const Box& box) const { return window.contains(box); }
     };
 
@@ -787,7 +795,7 @@ public:
         return total;
     }
 
-    /// En hojas muestra las Ref (#id); en paginas internas el MBR de cada hijo.
+    /// En hojas muestra las Ref (\#id); en paginas internas el MBR de cada hijo.
     std::string pageLabel(const Page& page) const override {
         std::string label = "[";
         for (size_t i = 0; i < page.m_count; ++i) {

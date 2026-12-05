@@ -204,6 +204,7 @@ protected:
     using Base::m_size;
     using Base::m_order;
 
+    /// Ajusta un orden menor que kMinOrder al minimo.
     static size_t fixOrder(size_t order) { return order < kMinOrder ? kMinOrder : order; }
 
     /// Inserta en el subarbol de @p page; devuelve la promocion si la pagina se partio.
@@ -236,8 +237,10 @@ protected:
     void mergeLeaves(PagePtr parent, size_t slot);
     /// Si la raiz quedo sin claves, baja un nivel (o se vacia).
     void shrinkRoot();
+    /// Elimina @p value (o el par exacto con @p ref); lanza std::out_of_range si no existe.
     void removeImpl(const value_type& value, std::optional<Ref> ref);
 
+    /// Verifica el subarbol de @p page y acumula sus hojas en orden en @p leaves.
     bool checkPage(PagePtr page, PagePtr parent, size_t depth, const Node* low, const Node* high,
                    std::optional<size_t>& leafDepth, std::vector<PagePtr>& leaves) const;
 
