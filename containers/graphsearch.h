@@ -291,7 +291,11 @@ SearchResult DepthFirstSearch(const Graph& graph, Ref source, std::optional<Ref>
  * Eventos: Discover la primera vez que se alcanza un vertice, Relax cuando se
  * mejora su costo, Visit al expandirlo y Path para el camino.
  *
+ * @param graph     grafo (BaseGraph); se recorre con su lock de lector tomado.
+ * @param source    vertice de origen.
+ * @param goal      vertice meta.
  * @param heuristic invocable `double(const Graph&, Ref u, Ref goal)`; por defecto EuclideanHeuristic.
+ * @param observer  invocable `void(const SearchEvent&)`.
  * @throws std::out_of_range si el origen o la meta no existen.
  * @throws std::domain_error si el grafo tiene algun peso negativo.
  * @complexity O(E log V) con una heuristica consistente.

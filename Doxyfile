@@ -1,12 +1,12 @@
-# Doxyfile del repositorio: documenta los arboles paginados (B, B+ y R).
+# Doxyfile del repositorio: documenta los arboles paginados (B, B+ y R) y los grafos.
 # Generar con: make docs   (o: doxygen Doxyfile, o: cmake --build build --target docs)
 # Solo se listan las opciones que difieren de los valores por defecto.
 
 #---------------------------------------------------------------------------
 # Proyecto
 #---------------------------------------------------------------------------
-PROJECT_NAME           = "AEDAv - Arboles paginados"
-PROJECT_BRIEF          = "Arbol B, arbol B+ y R-tree con persistencia, concurrencia y visor VTK"
+PROJECT_NAME           = "AEDAv - Arboles paginados y grafos"
+PROJECT_BRIEF          = "Arbol B, arbol B+, R-tree y grafos con persistencia, concurrencia, busquedas y visor VTK"
 OUTPUT_DIRECTORY       = docs
 OUTPUT_LANGUAGE        = Spanish
 INPUT_ENCODING         = UTF-8
@@ -30,7 +30,7 @@ JAVADOC_AUTOBRIEF      = NO
 INHERIT_DOCS           = YES
 
 #---------------------------------------------------------------------------
-# Entrada: solo los archivos de los arboles paginados y sus utilidades
+# Entrada: arboles paginados, grafos y sus utilidades
 #---------------------------------------------------------------------------
 INPUT                  = docs/mainpage.md \
                          containers/pagedtree.h \
@@ -40,7 +40,11 @@ INPUT                  = docs/mainpage.md \
                          containers/rtree.h \
                          utilities/geometry.h \
                          utilities/binaryio.h \
-                         utilities/vtkviewer.h
+                         utilities/vtkviewer.h \
+                         utilities/rwlock.h \
+                         containers/graph.h \
+                         containers/graphsearch.h \
+                         utilities/graphviewer.h
 FILE_PATTERNS          = *.h *.md
 RECURSIVE              = NO
 USE_MDFILE_AS_MAINPAGE = docs/mainpage.md
