@@ -15,5 +15,6 @@ int main() {
     DemoAVLTree();
     DemoMap();
     DemoMerkleTree();
+    DemoBTree();
     return 0;
 }

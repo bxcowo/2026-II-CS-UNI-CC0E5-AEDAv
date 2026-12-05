@@ -12,5 +12,6 @@ void DemoBinaryTree();
 void DemoAVLTree();
 void DemoMap();
 void DemoMerkleTree();
+void DemoBTree();
 
 #endif // __DEMOS_H__

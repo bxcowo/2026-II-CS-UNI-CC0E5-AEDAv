@@ -19,6 +19,7 @@
 #include "containers/avltree.h"
 #include "containers/map.h"
 #include "containers/merkletree.h"
+#include "containers/btree.h"
 #include "utilities/printcolored.h"
 #include "Demos.h"
 using namespace std;
@@ -814,4 +815,185 @@ void DemoMerkleTree() {
     cout << "\n";
     PrintColored(cout, "Pruebas para MerkleMap<int, string>", Color::Yellow);
     TestMerkleMap<MerkleMap<int, string>>({{50, "cincuenta"}, {20, "veinte"}, {80, "ochenta"}, {10, "diez"}}, 30, "treinta", "merkle_int_str.txt");
+}
+
+template <typename TreeContainer>
+void PrintBTreeStatus(const TreeContainer &tree) {
+    cout << "Orden: " << tree.order()
+         << ", altura: " << tree.height()
+         << ", claves: " << tree.size()
+         << ", valido: " << boolalpha << tree.isValid() << endl;
+}
+
+template <typename TreeContainer>
+void TestBTreeOrders(const vector<pair<TX, Ref>> &values) {
+    cout << "\nMismos datos con distinto orden:" << endl;
+    for (size_t order : {3, 4, 5}) {
+        TreeContainer tree(order);
+        InsertElements(tree, values);
+        tree.PrintVertical();
+        PrintBTreeStatus(tree);
+    }
+
+    // Un orden menor a 3 no tiene sentido: se ajusta al minimo
+    TreeContainer tiny(1);
+    cout << "Orden pedido 1, orden usado: " << tiny.order() << endl;
+}
+
+template <typename TreeContainer>
+void TestBTreeDuplicates() {
+    // Valores repetidos con distinto Ref: se recorren en orden de llegada
+    TreeContainer tree({{5, 1}, {3, 2}, {5, 3}, {7, 4}, {5, 5}, {3, 6}}, 3);
+    cout << "\nDuplicados en orden: [";
+    tree.call(PrintNode<typename TreeContainer::Node>, cout);
+    cout << "]" << endl;
+    tree.PrintVertical();
+
+    // Con Ref se elimina exactamente ese par
+    tree.remove(5, 3);
+    cout << "Tras eliminar (5,3): [";
+    tree.call(PrintNode<typename TreeContainer::Node>, cout);
+    cout << "]" << endl;
+
+    // Sin Ref se elimina la primera ocurrencia
+    tree.remove(3);
+    cout << "Tras eliminar 3: [";
+    tree.call(PrintNode<typename TreeContainer::Node>, cout);
+    cout << "]" << endl;
+    PrintBTreeStatus(tree);
+
+    try {
+        tree.remove(5, 99);
+    } catch (const out_of_range &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+}
+
+template <typename TreeContainer>
+void TestBTree(TreeContainer &tree, const string &filename) {
+    ofstream(filename, ios::trunc).close();
+
+    const vector<pair<TX, Ref>> values = {
+        {8, 18}, {3, 13}, {10, 20}, {1, 11}, {6, 16},
+        {14, 24}, {4, 14}, {7, 17}, {13, 23}
+    };
+
+    // Pruebas de insercion y persistencia
+    TestContainer(tree, values, filename);
+
+    {
+        ofstream out(filename, ios::trunc);
+        tree.save(out);
+    }
+
+    cout << "Arbol tras insertar:" << endl;
+    tree.PrintVertical();
+    PrintBTreeStatus(tree);
+
+    // Recorrido en orden, inverso y FirstThat
+    TestTraversal(tree);
+
+    tree.ApplyFunction(AddOne);
+    cout << "Arbol tras usar AddOne: " << tree << endl;
+
+    tree.ApplyFunction(AddX<TX>, TX(10));
+    cout << "Arbol tras usar AddX(10): " << tree << endl;
+    tree.PrintVertical();
+
+    tree.clear();
+    cout << "Arbol luego de usar clear: " << tree << endl;
+
+    // Lectura (con otro orden para ver que el archivo no depende de la forma)
+    TreeContainer new_tree(4);
+    ifstream in(filename);
+    in >> new_tree;
+    in.close();
+    cout << "Arbol leido desde archivo (orden 4): " << new_tree << endl;
+    new_tree.PrintVertical();
+    PrintBTreeStatus(new_tree);
+
+    tree = new_tree;
+    cout << "Arbol tras operator=: " << tree << endl;
+    PrintBTreeStatus(tree);
+
+    TestBTreeOrders<TreeContainer>(values);
+    TestBTreeDuplicates<TreeContainer>();
+
+    // Eliminaciones sobre un arbol de orden 3 con 1..9
+    TreeContainer removal(3);
+    for (TX value = 1; value <= 9; ++value)
+        removal.insert(value, Ref(value));
+
+    cout << "\nArbol de orden 3 con 1..9:" << endl;
+    removal.PrintVertical();
+
+    removal.remove(9);
+    cout << "Tras eliminar 9 (hoja):" << endl;
+    removal.PrintVertical();
+    PrintBTreeStatus(removal);
+
+    TX rootKey = removal.GetRoot()->m_keys[0].getValue();
+    removal.remove(rootKey);
+    cout << "Tras eliminar " << rootKey << " (clave de la raiz, sube el sucesor):" << endl;
+    removal.PrintVertical();
+    PrintBTreeStatus(removal);
+
+    removal.remove(1);
+    removal.remove(2);
+    cout << "Tras eliminar 1 y 2 (prestamos y fusiones):" << endl;
+    removal.PrintVertical();
+    PrintBTreeStatus(removal);
+
+    try {
+        removal.remove(999);
+    } catch (const out_of_range &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+
+    // Copia y movimiento
+    TreeContainer copied(removal);
+    copied.insert(20, 20);
+    cout << "\nCopia con 20 agregado: " << copied << endl;
+    cout << "Original sin cambios:  " << removal << endl;
+
+    TreeContainer moved(std::move(copied));
+    cout << "Tras mover la copia: " << moved << endl;
+    cout << "Copia tras el move, vacia: " << boolalpha << copied.empty() << endl;
+    PrintBTreeStatus(moved);
+
+    // Prueba de carga
+    TreeContainer large(5);
+    for (TX value = 1; value <= 1000; ++value)
+        large.insert(value, Ref(value));
+
+    cout << "\n1000 claves insertadas" << endl;
+    PrintBTreeStatus(large);
+
+    for (TX value = 2; value <= 1000; value += 2)
+        large.remove(value);
+
+    cout << "Tras eliminar los pares" << endl;
+    PrintBTreeStatus(large);
+
+    while (!large.empty())
+        large.remove((*large.begin()).getValue());
+    cout << "Tras vaciarlo eliminando el minimo: ";
+    PrintBTreeStatus(large);
+
+    // Arbol vacio
+    TreeContainer empty_tree;
+    cout << "\nArbol vacio: " << empty_tree
+         << ", begin() == end(): " << (empty_tree.begin() == empty_tree.end()) << endl;
+}
+
+void DemoBTree() {
+    cout << "\n";
+    PrintColored(cout, "Pruebas para BTree ascendente", Color::Yellow);
+    BTree<BTreeAscTraits<TX>> asc_tree;
+    TestBTree(asc_tree, "btree_asc.txt");
+
+    cout << "\n";
+    PrintColored(cout, "Pruebas para BTree descendente", Color::Yellow);
+    BTree<BTreeDescTraits<TX>> desc_tree;
+    TestBTree(desc_tree, "btree_desc.txt");
 }
