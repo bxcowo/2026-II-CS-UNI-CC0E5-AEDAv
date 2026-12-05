@@ -1,10 +1,16 @@
 #ifndef __BTREE_H__
 #define __BTREE_H__
+
+/**
+ * @file btree.h
+ * @brief Arbol B de orden configurable.
+ * @ingroup trees
+ */
+
 #include "GeneralNode.h"
 #include "GeneralIterator.h"
-#include "GeneralContainer.h"
-#include "mixins.h"
-#include "../utilities/printcolored.h"
+#include "keyedpage.h"
+#include "pagedtree.h"
 
 #include <initializer_list>
 #include <optional>
@@ -15,201 +21,27 @@
 #include <utility>
 #include <vector>
 
-// Pagina de un arbol B de orden m: hasta m-1 claves y m hijos.
-// Los arreglos reservan una clave (y un hijo) extra para que la pagina
-// pueda desbordarse un momento antes de partirse.
+/**
+ * @brief Pagina de un arbol B de orden m: hasta m-1 claves y m hijos.
+ * @ingroup trees
+ *
+ * Toda la logica de la pagina vive en KeyedPage; en un arbol B las claves de
+ * las paginas internas son elementos del contenedor (no copias).
+ *
+ * @tparam T tipo de los valores.
+ */
 template <typename T>
-class BTreePage {
+class BTreePage : public KeyedPage<BTreePage<T>, T> {
 public:
-    using value_type = T;
-    using Node       = GeneralNode<T>;
-    using PagePtr    = BTreePage*;
-
-    size_t   m_order  = 3;
-    size_t   m_count  = 0;       // claves usadas
-    bool     m_isLeaf = true;
-    Node*    m_keys   = nullptr;
-    PagePtr* m_pChild = nullptr;
-    PagePtr  m_parent = nullptr;
-
-    BTreePage(size_t order, bool leaf = true) : m_order(order), m_isLeaf(leaf), m_keys(new Node[order]), m_pChild(new PagePtr[order + 1]()) {}
-
-    BTreePage(const BTreePage&)            = delete;
-    BTreePage& operator=(const BTreePage&) = delete;
-
-    ~BTreePage() {
-        for (size_t i = 0; !m_isLeaf && i <= m_count; ++i)
-            delete m_pChild[i];
-        delete[] m_pChild;
-        delete[] m_keys;
-    }
-
-    size_t minKeys()    const { return (m_order + 1) / 2 - 1; }
-    bool   overflowed() const { return m_count >= m_order; }
-    bool   deficient()  const { return m_count < minKeys(); }
-    bool   hasSpare()   const { return m_count > minKeys(); }
-
-    // Primer slot cuya clave no es menor que value
-    template <typename Compare>
-    size_t lowerSlot(const value_type& value) const {
-        size_t lo = 0, hi = m_count;
-        while (lo < hi) {
-            const size_t mid = (lo + hi) / 2;
-            if (Compare()(m_keys[mid].getValue(), value)) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo;
-    }
-
-    // Primer slot cuya clave va despues de value (los iguales quedan antes,
-    // asi los duplicados conservan su orden de llegada)
-    template <typename Compare>
-    size_t upperSlot(const value_type& value) const {
-        size_t lo = 0, hi = m_count;
-        while (lo < hi) {
-            const size_t mid = (lo + hi) / 2;
-            if (Compare()(value, m_keys[mid].getValue())) hi = mid;
-            else lo = mid + 1;
-        }
-        return lo;
-    }
-
-    size_t indexOf(const BTreePage* child) const {
-        size_t i = 0;
-        while (i <= m_count && m_pChild[i] != child) ++i;
-        return i;
-    }
-
-    // Inserta la clave en 'slot' y 'right' como su hijo derecho
-    void insertAt(size_t slot, const Node& node, PagePtr right = nullptr) {
-        for (size_t j = m_count; j > slot; --j)
-            m_keys[j] = m_keys[j - 1];
-        for (size_t j = m_count + 1; j > slot + 1; --j)
-            m_pChild[j] = m_pChild[j - 1];
-
-        m_keys[slot]       = node;
-        m_pChild[slot + 1] = right;
-        if (right) right->m_parent = this;
-        ++m_count;
-    }
-
-    // Quita la clave de 'slot' junto con su hijo derecho
-    Node eraseAt(size_t slot) {
-        Node removed = m_keys[slot];
-        for (size_t j = slot; j + 1 < m_count; ++j)
-            m_keys[j] = m_keys[j + 1];
-        for (size_t j = slot + 1; j < m_count; ++j)
-            m_pChild[j] = m_pChild[j + 1];
-
-        m_pChild[m_count] = nullptr;
-        --m_count;
-        return removed;
-    }
-
-    // La pagina se parte a si misma: se queda con la mitad izquierda y
-    // devuelve la mediana que sube junto con la nueva pagina derecha
-    std::pair<Node, PagePtr> splitHalf() {
-        const size_t mid = m_count / 2;
-        PagePtr sibling  = new BTreePage(m_order, m_isLeaf);
-        sibling->m_parent = m_parent;
-
-        for (size_t j = mid + 1; j < m_count; ++j)
-            sibling->m_keys[sibling->m_count++] = m_keys[j];
-
-        if (!m_isLeaf) {
-            for (size_t j = mid + 1; j <= m_count; ++j) {
-                PagePtr moved = std::exchange(m_pChild[j], nullptr);
-                sibling->m_pChild[j - mid - 1] = moved;
-                moved->m_parent = sibling;
-            }
-        }
-
-        Node median = m_keys[mid];
-        m_count = mid;
-        return {median, sibling};
-    }
-
-    // El hijo 'slot' toma una clave de su hermano izquierdo (rotacion a la derecha)
-    void rotateFromLeft(size_t slot) {
-        PagePtr target = m_pChild[slot];
-        PagePtr donor  = m_pChild[slot - 1];
-
-        for (size_t j = target->m_count; j > 0; --j)
-            target->m_keys[j] = target->m_keys[j - 1];
-        if (!target->m_isLeaf) {
-            for (size_t j = target->m_count + 1; j > 0; --j)
-                target->m_pChild[j] = target->m_pChild[j - 1];
-            target->m_pChild[0] = std::exchange(donor->m_pChild[donor->m_count], nullptr);
-            target->m_pChild[0]->m_parent = target;
-        }
-
-        target->m_keys[0] = m_keys[slot - 1];
-        ++target->m_count;
-        m_keys[slot - 1] = donor->m_keys[--donor->m_count];
-    }
-
-    // El hijo 'slot' toma una clave de su hermano derecho (rotacion a la izquierda)
-    void rotateFromRight(size_t slot) {
-        PagePtr target = m_pChild[slot];
-        PagePtr donor  = m_pChild[slot + 1];
-
-        target->m_keys[target->m_count] = m_keys[slot];
-        if (!target->m_isLeaf) {
-            target->m_pChild[target->m_count + 1] = donor->m_pChild[0];
-            donor->m_pChild[0]->m_parent = target;
-        }
-        ++target->m_count;
-        m_keys[slot] = donor->m_keys[0];
-
-        for (size_t j = 0; j + 1 < donor->m_count; ++j)
-            donor->m_keys[j] = donor->m_keys[j + 1];
-        if (!donor->m_isLeaf) {
-            for (size_t j = 0; j < donor->m_count; ++j)
-                donor->m_pChild[j] = donor->m_pChild[j + 1];
-            donor->m_pChild[donor->m_count] = nullptr;
-        }
-        --donor->m_count;
-    }
-
-    // Une el hijo 'slot', la clave separadora y el hijo 'slot + 1'
-    void fuseWithNext(size_t slot) {
-        PagePtr left  = m_pChild[slot];
-        PagePtr right = m_pChild[slot + 1];
-
-        left->m_keys[left->m_count] = m_keys[slot];
-        for (size_t j = 0; j < right->m_count; ++j)
-            left->m_keys[left->m_count + 1 + j] = right->m_keys[j];
-
-        if (!left->m_isLeaf) {
-            for (size_t j = 0; j <= right->m_count; ++j) {
-                PagePtr moved = std::exchange(right->m_pChild[j], nullptr);
-                left->m_pChild[left->m_count + 1 + j] = moved;
-                moved->m_parent = left;
-            }
-        }
-
-        left->m_count += 1 + right->m_count;
-        right->m_count = 0;
-        eraseAt(slot);
-        delete right;
-    }
-
-    // Copia profunda del subarbol
-    static PagePtr clone(const BTreePage* source, PagePtr parent) {
-        if (!source) return nullptr;
-        PagePtr copy  = new BTreePage(source->m_order, source->m_isLeaf);
-        copy->m_parent = parent;
-        copy->m_count  = source->m_count;
-
-        for (size_t j = 0; j < source->m_count; ++j)
-            copy->m_keys[j] = source->m_keys[j];
-        for (size_t j = 0; !source->m_isLeaf && j <= source->m_count; ++j)
-            copy->m_pChild[j] = clone(source->m_pChild[j], copy);
-        return copy;
-    }
+    using KeyedPage<BTreePage<T>, T>::KeyedPage;
 };
 
-// Recorrido en orden (o en orden inverso) usando los punteros al padre
+/**
+ * @brief Recorrido en orden (o en orden inverso) usando los punteros al padre.
+ * @ingroup trees
+ * @tparam Page    tipo de pagina (BTreePage).
+ * @tparam Reverse true para recorrer de mayor a menor.
+ */
 template <typename Page, bool Reverse>
 class BTreeIterator : public GeneralIterator<BTreeIterator<Page, Reverse>, typename Page::Node> {
 public:
@@ -279,188 +111,152 @@ public:
     }
 };
 
+/**
+ * @brief Tipos estructurales del arbol B.
+ * @ingroup trees
+ */
 template <typename T>
 struct BTreeTraits {
-    using Page             = BTreePage<T>;
-    using Node             = typename Page::Node;
-    using ForwardIterator  = BTreeIterator<Page, false>;
-    using BackwardIterator = BTreeIterator<Page, true>;
+    using Page             = BTreePage<T>;                  ///< Pagina.
+    using Node             = typename Page::Node;           ///< Elemento (valor, Ref).
+    using ForwardIterator  = BTreeIterator<Page, false>;    ///< Recorrido en orden.
+    using BackwardIterator = BTreeIterator<Page, true>;     ///< Recorrido inverso.
 };
 
+/// Arbol B ascendente. @ingroup trees
 template <typename T>
 struct BTreeAscTraits : public AscendingTraits<T>, public BTreeTraits<T> {};
 
+/// Arbol B descendente. @ingroup trees
 template <typename T>
 struct BTreeDescTraits : public DescendingTraits<T>, public BTreeTraits<T> {};
 
 template <typename Traits, template <typename> typename... Mixins>
 class BaseBTree;
 
+/// Arbol B con los mixins habituales del repositorio. @ingroup trees
 template <typename Traits>
 using BTree = BaseBTree<Traits, Callable, Applicable, Searchable, ReverseCallable, Printable, Readable>;
 
+/**
+ * @brief Arbol B clasico (Bayer y McCreight): las claves viven en todas las paginas.
+ * @ingroup trees
+ *
+ * Una pagina de orden @c m guarda entre ceil(m/2)-1 y m-1 claves (la raiz puede
+ * tener menos) y todas las hojas estan a la misma profundidad. Admite valores
+ * duplicados: los iguales se recorren en orden de llegada.
+ *
+ * @tparam Traits BTreeAscTraits o BTreeDescTraits (o equivalentes).
+ * @tparam Mixins mixins de GeneralContainer.
+ *
+ * @invariant isValid(): claves ordenadas, ocupacion de cada pagina, hojas al
+ *            mismo nivel y punteros al padre consistentes.
+ */
 template <typename Traits, template <typename> typename... Mixins>
-class BaseBTree : public GeneralContainer<Traits, Mixins...> {
+class BaseBTree : public BasePagedTree<Traits, Mixins...> {
 public:
-    using MySelf           = BaseBTree;
-    using Parent           = GeneralContainer<Traits, Mixins...>;
-    using typename Parent::value_type;
-    using typename Parent::Node;
-    using typename Parent::ForwardIterator;
-    using BackwardIterator = typename Traits::BackwardIterator;
-    using Compare          = typename Traits::Compare;
-    using Page             = typename Traits::Page;
-    using PagePtr          = Page*;
+    using MySelf           = BaseBTree;                         ///< Este tipo.
+    using Base             = BasePagedTree<Traits, Mixins...>;  ///< Base paginada.
+    using typename Base::value_type;
+    using typename Base::Node;
+    using typename Base::ForwardIterator;
+    using typename Base::Page;
+    using typename Base::PagePtr;
+    using BackwardIterator = typename Traits::BackwardIterator; ///< Recorrido inverso.
+    using Compare          = typename Traits::Compare;          ///< Comparador de valores.
+    /// Clave que sube al padre junto con la nueva pagina derecha tras un split.
     using Promotion        = std::optional<std::pair<Node, PagePtr>>;
 
+    /// Orden minimo admitido; un orden menor se ajusta a este.
     static constexpr size_t kMinOrder = 3;
 
 protected:
-    using Parent::m_mutex;
-    PagePtr m_root  = nullptr;
-    size_t  m_size  = 0;
-    size_t  m_order = kMinOrder;
+    using Base::m_root;
+    using Base::m_size;
+    using Base::m_order;
 
-private:
     static size_t fixOrder(size_t order) { return order < kMinOrder ? kMinOrder : order; }
 
+    /// Inserta en el subarbol de @p page; devuelve la promocion si la pagina se partio.
     Promotion insertRec(PagePtr page, const value_type& value, Ref ref);
+    /// Elimina la primera ocurrencia (o el par exacto si hay @p ref) del subarbol.
     bool eraseRec(PagePtr page, const value_type& value, std::optional<Ref> ref);
+    /// Quita y devuelve el minimo del subarbol, reparando en el camino.
     Node popMin(PagePtr page);
+    /// Repara el hijo @p slot si quedo deficiente (prestamo o fusion).
     void repairChild(PagePtr parent, size_t slot);
+    /// Si la raiz quedo vacia, su unico hijo pasa a ser la raiz.
     void shrinkRoot();
     void removeImpl(const value_type& value, std::optional<Ref> ref);
     bool checkPage(PagePtr page, PagePtr parent, size_t depth, const Node* low, const Node* high,
                    std::optional<size_t>& leafDepth, size_t& total) const;
 
-    static constexpr const char* kKeySeparator  = "|";
-    static constexpr const char* kPageSeparator = "  ";
-
-public:
-    explicit BaseBTree(size_t order = kMinOrder) : m_order(fixOrder(order)) {}
-    BaseBTree(const BaseBTree& another);
-    BaseBTree(BaseBTree&& another) noexcept;
-    BaseBTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = kMinOrder);
-
-    BaseBTree& operator=(const BaseBTree& another);
-    BaseBTree& operator=(BaseBTree&& another) noexcept;
-
-    virtual ~BaseBTree();
-
-    void insert(const value_type& value, Ref ref);
-
-    void push_back(const value_type& value, Ref ref) override {
-        insert(value, ref);
-    }
-
-    // Elimina la primera ocurrencia de value (en orden)
-    void remove(const value_type& value) { removeImpl(value, std::nullopt); }
-    // Elimina exactamente el par (value, ref): util con valores duplicados
-    void remove(const value_type& value, Ref ref) { removeImpl(value, ref); }
-
-    void clear() override;
-
-    size_t size() const {
-        std::lock_guard<std::recursive_mutex> lock(m_mutex);
-        return m_size;
-    }
-
-    bool empty() const override {
-        std::lock_guard<std::recursive_mutex> lock(m_mutex);
-        return m_size == 0;
-    }
-
-    size_t order() const { return m_order; }
-
-    auto acquireLock() const {
-        return std::unique_lock<std::recursive_mutex>(m_mutex);
-    }
-
-    PagePtr GetRoot() const {
-        std::lock_guard<std::recursive_mutex> lock(m_mutex);
-        return m_root;
-    }
-
-    // Numero de niveles (todas las hojas estan a la misma profundidad)
-    size_t height() const {
-        auto lock = acquireLock();
-        size_t levels = 0;
-        for (PagePtr page = m_root; page; page = page->m_isLeaf ? nullptr : page->m_pChild[0])
-            ++levels;
-        return levels;
-    }
-
-    // Verifica las propiedades del arbol B: orden de las claves, ocupacion
-    // de cada pagina, hojas al mismo nivel y punteros al padre
-    bool isValid() const {
-        auto lock = acquireLock();
+    bool checkInvariants() const override {
         if (!m_root) return m_size == 0;
         std::optional<size_t> leafDepth;
         size_t total = 0;
         return checkPage(m_root, nullptr, 0, nullptr, nullptr, leafDepth, total) && total == m_size;
     }
 
-    ForwardIterator begin() const override {
-        std::lock_guard<std::recursive_mutex> lock(m_mutex);
-        return ForwardIterator::make(m_root);
-    }
-    ForwardIterator end() const override { return ForwardIterator(nullptr); }
+    const char* binaryTag() const override { return "BTR1"; }
 
+public:
+    /// Crea un arbol vacio de orden @p order (minimo kMinOrder).
+    explicit BaseBTree(size_t order = kMinOrder) : ContainerCore<Traits>(), Base(fixOrder(order)) {}
+    /// Copia profunda: conserva la forma de @p another.
+    BaseBTree(const BaseBTree& another) : ContainerCore<Traits>(), Base(another) { this->copyFrom(another); }
+    /// Toma las paginas de @p another, que queda vacio.
+    BaseBTree(BaseBTree&& another) noexcept : ContainerCore<Traits>(), Base(another) { this->moveFrom(another); }
+    /// Inserta cada par (valor, Ref) en un arbol de orden @p order.
+    BaseBTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order = kMinOrder);
+
+    /// Copia profunda.
+    BaseBTree& operator=(const BaseBTree& another) { this->copyFrom(another); return *this; }
+    /// Movimiento.
+    BaseBTree& operator=(BaseBTree&& another) noexcept { this->moveFrom(another); return *this; }
+
+    ~BaseBTree() override = default;
+
+    /**
+     * @brief Inserta el par (value, ref); los duplicados van despues de los iguales.
+     * @complexity O(m log_m n)
+     */
+    void insert(const value_type& value, Ref ref);
+
+    /// Igual que insert(); requerido por ContainerCore.
+    void push_back(const value_type& value, Ref ref) override {
+        insert(value, ref);
+    }
+
+    /**
+     * @brief Elimina la primera ocurrencia (en orden) de @p value.
+     * @throws std::out_of_range si no existe.
+     */
+    void remove(const value_type& value) { removeImpl(value, std::nullopt); }
+    /**
+     * @brief Elimina exactamente el par (value, ref): util con valores duplicados.
+     * @throws std::out_of_range si no existe.
+     */
+    void remove(const value_type& value, Ref ref) { removeImpl(value, ref); }
+
+    /**
+     * @brief Busca la primera ocurrencia de @p value.
+     * @return el elemento, o std::nullopt si no existe.
+     * @complexity O(log n)
+     */
+    std::optional<Node> find(const value_type& value) const;
+
+    /// Iterador inverso al ultimo elemento.
     BackwardIterator rbegin() const {
-        std::lock_guard<std::recursive_mutex> lock(m_mutex);
+        auto lock = this->readLock();
         return BackwardIterator::make(m_root);
     }
+    /// Fin del recorrido inverso.
     BackwardIterator rend() const { return BackwardIterator(nullptr); }
 
-    // Etiqueta de cada clave en PrintVertical
-    virtual std::string nodeLabel(const Node& node) const {
-        std::ostringstream text;
-        text << node.getValue();
-        return text.str();
-    }
-
-    // Un nivel por linea, centrado y con un color por nivel: [a|b]  [c]  ...
-    void PrintVertical(std::ostream& os = std::cout) const {
-        static const Color kLevelColors[] = {
-            Color::Red, Color::Green, Color::Yellow,
-            Color::Blue, Color::Magenta, Color::Cyan
-        };
-
-        auto lock = acquireLock();
-        if (!m_root) return;
-
-        std::vector<std::string> lines;
-        std::vector<PagePtr> level{m_root};
-
-        while (!level.empty()) {
-            std::vector<PagePtr> below;
-            std::string line, sep;
-
-            for (PagePtr page : level) {
-                line += sep + "[";
-                for (size_t i = 0; i < page->m_count; ++i)
-                    line += (i ? kKeySeparator : "") + nodeLabel(page->m_keys[i]);
-                line += "]";
-                sep = kPageSeparator;
-
-                for (size_t i = 0; !page->m_isLeaf && i <= page->m_count; ++i)
-                    below.push_back(page->m_pChild[i]);
-            }
-
-            lines.push_back(line);
-            level = std::move(below);
-        }
-
-        const size_t width = lines.back().size();
-        for (size_t row = 0; row < lines.size(); ++row) {
-            const std::string pad((width - std::min(width, lines[row].size())) / 2, ' ');
-            PrintColored(os, pad + lines[row], kLevelColors[row % 6]);
-        }
-    }
-
-    // Por niveles: al releer el archivo los primeros insertados quedan arriba
+    /// Por niveles: al releer el archivo los primeros insertados quedan arriba.
     void save(std::ostream& os) const {
-        auto lock = acquireLock();
+        auto lock = this->readLock();
         std::string sep;
         os << "[";
 
@@ -482,6 +278,7 @@ public:
         os << "]";
     }
 
+    /// Escribe el arbol con save().
     friend std::ostream& operator<<(std::ostream& os, const BaseBTree& tree) {
         tree.save(os);
         return os;
@@ -489,27 +286,10 @@ public:
 };
 
 template <typename Traits, template <typename> typename... Mixins>
-BaseBTree<Traits, Mixins...>::BaseBTree(const BaseBTree& another)
-    : ContainerCore<Traits>(), GeneralContainer<Traits, Mixins...>() {
-    *this = another;
-}
-
-template <typename Traits, template <typename> typename... Mixins>
-BaseBTree<Traits, Mixins...>::BaseBTree(BaseBTree&& another) noexcept
-    : ContainerCore<Traits>(), GeneralContainer<Traits, Mixins...>() {
-    *this = std::move(another);
-}
-
-template <typename Traits, template <typename> typename... Mixins>
 BaseBTree<Traits, Mixins...>::BaseBTree(std::initializer_list<std::pair<value_type, Ref>> values, size_t order)
-    : ContainerCore<Traits>(), GeneralContainer<Traits, Mixins...>(), m_order(fixOrder(order)) {
+    : ContainerCore<Traits>(), Base(fixOrder(order)) {
     for (const auto& value : values)
         push_back(value.first, value.second);
-}
-
-template <typename Traits, template <typename> typename... Mixins>
-BaseBTree<Traits, Mixins...>::~BaseBTree() {
-    clear();
 }
 
 template <typename Traits, template <typename> typename... Mixins>
@@ -528,7 +308,7 @@ auto BaseBTree<Traits, Mixins...>::insertRec(PagePtr page, const value_type& val
 
 template <typename Traits, template <typename> typename... Mixins>
 void BaseBTree<Traits, Mixins...>::insert(const value_type& value, Ref ref) {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    auto lock = this->writeLock();
     if (!m_root) m_root = new Page(m_order);
 
     // Si la raiz se parte, el arbol crece un nivel hacia arriba
@@ -540,6 +320,21 @@ void BaseBTree<Traits, Mixins...>::insert(const value_type& value, Ref ref) {
         m_root = top;
     }
     ++m_size;
+}
+
+template <typename Traits, template <typename> typename... Mixins>
+auto BaseBTree<Traits, Mixins...>::find(const value_type& value) const -> std::optional<Node> {
+    auto lock = this->readLock();
+    // Con duplicados la primera ocurrencia puede estar en el hijo izquierdo
+    // de una clave igual: se baja siempre por el primer slot >= value
+    std::optional<Node> found;
+    for (PagePtr page = m_root; page; ) {
+        const size_t slot = page->template lowerSlot<Compare>(value);
+        if (slot < page->m_count && !Compare()(value, page->m_keys[slot].getValue()))
+            found = page->m_keys[slot];
+        page = page->m_isLeaf ? nullptr : page->m_pChild[slot];
+    }
+    return found;
 }
 
 template <typename Traits, template <typename> typename... Mixins>
@@ -609,7 +404,7 @@ void BaseBTree<Traits, Mixins...>::shrinkRoot() {
 
 template <typename Traits, template <typename> typename... Mixins>
 void BaseBTree<Traits, Mixins...>::removeImpl(const value_type& value, std::optional<Ref> ref) {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    auto lock = this->writeLock();
     if (!m_root || !eraseRec(m_root, value, ref))
         throw std::out_of_range("BTree::remove: valor no encontrado");
     shrinkRoot();
@@ -645,39 +440,7 @@ bool BaseBTree<Traits, Mixins...>::checkPage(PagePtr page, PagePtr parent, size_
     return true;
 }
 
-template <typename Traits, template <typename> typename... Mixins>
-void BaseBTree<Traits, Mixins...>::clear() {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
-    delete m_root;
-    m_root = nullptr;
-    m_size = 0;
-}
-
-template <typename Traits, template <typename> typename... Mixins>
-auto BaseBTree<Traits, Mixins...>::operator=(const BaseBTree& another) -> BaseBTree& {
-    if (this == &another) return *this;
-
-    std::scoped_lock lock(m_mutex, another.m_mutex);
-    clear();
-
-    // Se clonan las paginas: la copia conserva la misma forma y orden
-    m_order = another.m_order;
-    m_root  = Page::clone(another.m_root, nullptr);
-    m_size  = another.m_size;
-    return *this;
-}
-
-template <typename Traits, template <typename> typename... Mixins>
-auto BaseBTree<Traits, Mixins...>::operator=(BaseBTree&& another) noexcept -> BaseBTree& {
-    this->move_from(another, [&] {
-        m_order = another.m_order;
-        m_root  = std::exchange(another.m_root, nullptr);
-        m_size  = std::exchange(another.m_size, 0);
-    });
-    return *this;
-}
-
-template <typename T> using AscendingBTree  = BTree<BTreeAscTraits<T>>;
-template <typename T> using DescendingBTree = BTree<BTreeDescTraits<T>>;
+template <typename T> using AscendingBTree  = BTree<BTreeAscTraits<T>>;   ///< Arbol B ascendente.
+template <typename T> using DescendingBTree = BTree<BTreeDescTraits<T>>;  ///< Arbol B descendente.
 
 #endif // __BTREE_H__
