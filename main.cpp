@@ -21,5 +21,9 @@ int main() {
     DemoRTree();
     DemoTreeConcurrency();
     DemoTreeVTK();
+    DemoGraph();
+    DemoGraphSearch();
+    DemoGraphConcurrency();
+    DemoGraphVTK();
     return 0;
 }

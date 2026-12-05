@@ -13,6 +13,7 @@
 #include <functional>
 #include <random>
 #include <set>
+#include <cmath>
 #include "foreach.h"
 #include "containers/vector.h"
 #include "containers/linkedlist.h"
@@ -28,6 +29,9 @@
 #include "containers/bplustree.h"
 #include "containers/rtree.h"
 #include "utilities/vtkviewer.h"
+#include "containers/graph.h"
+#include "containers/graphsearch.h"
+#include "utilities/graphviewer.h"
 #include "utilities/printcolored.h"
 #include "Demos.h"
 using namespace std;
@@ -1504,6 +1508,333 @@ void DemoTreeVTK() {
     cout << "Imagenes generadas: btree.png, bplustree.png, rtree.png, rtree_graph.png, rtree3d.png" << endl;
     if (!interactive)
         cout << "Para abrir las ventanas interactivas: AED_VTK_INTERACTIVE=1 ./build/main" << endl;
+#else
+    cout << "VTK no disponible en este build. Compile con CMake (make cmake) para generar las imagenes." << endl;
+#endif
+}
+
+// ============================================================== Grafos
+
+using CityGraph = UndirectedGraph<string>;
+using GridGraph = UndirectedGraph<TX>;
+
+// Distritos de Lima con posiciones ilustrativas (km, no son coordenadas reales).
+// El peso de cada arista es la distancia en linea recta por 1.25, asi la
+// heuristica euclidiana de A* es admisible.
+CityGraph BuildCityGraph() {
+    CityGraph city;
+    const vector<tuple<Ref, string, double, double>> districts = {
+        {1, "Callao", 0, 10},          {2, "San Miguel", 4, 8},      {3, "Pueblo Libre", 6, 8.5},
+        {4, "Jesus Maria", 7.5, 9.5},  {5, "Cercado", 8.5, 12},      {6, "Lince", 9, 8.5},
+        {7, "San Isidro", 10, 7},      {8, "Miraflores", 10.5, 4.5}, {9, "Barranco", 10.5, 2},
+        {10, "Surquillo", 12, 5.5},    {11, "San Borja", 13.5, 7.5}, {12, "La Victoria", 11.5, 10},
+        {13, "Surco", 15, 4},          {14, "La Molina", 19, 6},     {15, "Ate", 19, 10},
+    };
+    for (const auto &[ref, name, x, y] : districts)
+        city.addVertex(name, ref, CityGraph::Point{x, y});
+
+    const vector<pair<Ref, Ref>> roads = {
+        {1, 2}, {1, 5}, {2, 3}, {2, 8}, {3, 4}, {3, 6}, {4, 5}, {4, 6}, {5, 12}, {6, 7},
+        {6, 12}, {7, 8}, {7, 10}, {7, 11}, {8, 9}, {8, 10}, {9, 13}, {10, 11}, {10, 13},
+        {11, 12}, {11, 13}, {11, 15}, {12, 15}, {13, 14}, {14, 15},
+    };
+    for (const auto &[u, v] : roads) {
+        const auto a = *city.position(u), b = *city.position(v);
+        city.addEdge(u, v, round(hypot(a[0] - b[0], a[1] - b[1]) * 1.25 * 10) / 10);
+    }
+    return city;
+}
+
+// Grilla de Width x Height celdas con dos paredes (celdas que no existen)
+// con un hueco cada una. El Ref de la celda (x, y) es y * Width + x.
+constexpr int GridWidth = 22, GridHeight = 14;
+
+GridGraph BuildGridGraph() {
+    GridGraph grid;
+    auto wall = [](int x, int y) {
+        return (x == 7 && y != 2) || (x == 14 && y != GridHeight - 3) || (y == 6 && x > 14 && x < 20);
+    };
+    for (int y = 0; y < GridHeight; ++y)
+        for (int x = 0; x < GridWidth; ++x)
+            if (!wall(x, y)) grid.addVertex(TX(y * GridWidth + x), Ref(y * GridWidth + x), GridGraph::Point{double(x), double(y)});
+    for (int y = 0; y < GridHeight; ++y) {
+        for (int x = 0; x < GridWidth; ++x) {
+            const Ref here = y * GridWidth + x;
+            if (!grid.contains(here)) continue;
+            if (x + 1 < GridWidth && grid.contains(here + 1)) grid.addEdge(here, here + 1, 1.0);
+            if (y + 1 < GridHeight && grid.contains(here + GridWidth)) grid.addEdge(here, here + GridWidth, 1.0);
+        }
+    }
+    return grid;
+}
+
+// Plan de estudios: arista u -> v si u es prerrequisito de v
+DirectedGraph<string> BuildCourseGraph() {
+    DirectedGraph<string> courses;
+    const vector<pair<Ref, string>> names = {
+        {1, "Programacion I"}, {2, "Matematica Discreta"}, {3, "Programacion II"},
+        {4, "Estructuras de Datos"}, {5, "Algoritmos"}, {6, "Bases de Datos"},
+        {7, "Compiladores"}, {8, "Inteligencia Artificial"},
+    };
+    for (const auto &[ref, name] : names) courses.addVertex(name, ref);
+    for (const auto &[u, v] : vector<pair<Ref, Ref>>{{1, 3}, {2, 4}, {3, 4}, {4, 5}, {3, 6}, {5, 7}, {4, 7}, {5, 8}, {2, 8}})
+        courses.addEdge(u, v);
+    return courses;
+}
+
+template <typename Graph>
+string VertexName(const Graph &graph, Ref ref) {
+    ostringstream text;
+    text << graph.vertex(ref)->getValue();
+    return text.str();
+}
+
+template <typename Graph>
+string PathText(const Graph &graph, const vector<Ref> &path) {
+    string text, sep;
+    for (Ref ref : path) {
+        text += sep + VertexName(graph, ref);
+        sep = " -> ";
+    }
+    return text.empty() ? "(sin camino)" : text;
+}
+
+template <typename Graph>
+void PrintGraphStatus(const Graph &graph) {
+    cout << (Graph::isDirected() ? "Dirigido" : "No dirigido") << ": " << graph.vertexCount()
+         << " vertices, " << graph.edgeCount() << " aristas, valido: " << boolalpha << graph.isValid() << endl;
+}
+
+void DemoGraph() {
+    cout << "\n";
+    PrintColored(cout, "Pruebas para Graph no dirigido (distritos de Lima, posiciones ilustrativas)", Color::Yellow);
+    CityGraph city = BuildCityGraph();
+    PrintGraphStatus(city);
+
+    cout << "Vecinos de San Isidro: ";
+    for (const auto &edge : city.neighbors(7))
+        cout << VertexName(city, edge.to) << " (" << edge.weight << " km) ";
+    cout << endl;
+    cout << "Peso Miraflores - Barranco: " << *city.weight(8, 9) << ", y en sentido inverso: " << *city.weight(9, 8) << endl;
+    cout << "Recorrido de vertices (mixin call): [";
+    city.call(PrintNode<CityGraph::Node>, cout);
+    cout << "]" << endl;
+
+    // Persistencia en texto (nombres con espacios entre comillas)
+    {
+        ofstream out("graph_lima.txt", ios::trunc);
+        out << city;
+    }
+    CityGraph from_text;
+    ifstream in("graph_lima.txt");
+    in >> from_text;
+    in.close();
+    cout << "Leido desde graph_lima.txt: ";
+    PrintGraphStatus(from_text);
+
+    // Persistencia binaria: tambien conserva el orden de las listas de adyacencia
+    {
+        ofstream out("graph_lima.bin", ios::binary | ios::trunc);
+        city.saveBinary(out);
+    }
+    CityGraph from_binary;
+    ifstream bin("graph_lima.bin", ios::binary);
+    from_binary.loadBinary(bin);
+    bool same = true;
+    city.forEachVertex([&](const auto &node, const auto &) {
+        same = same && from_binary.neighbors(node.getRef()) == city.neighbors(node.getRef());
+    });
+    cout << "Leido desde graph_lima.bin, mismas adyacencias: " << boolalpha << same << endl;
+
+    istringstream wrong("[(1,1)]");
+    try {
+        from_binary.loadBinary(wrong);
+    } catch (const runtime_error &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+
+    // Copia, modificaciones y movimiento
+    CityGraph copied(city);
+    copied.removeVertex(7);
+    copied.removeEdge(1, 2);
+    cout << "Copia sin San Isidro ni Callao - San Miguel: ";
+    PrintGraphStatus(copied);
+    cout << "Original sin cambios: ";
+    PrintGraphStatus(city);
+    CityGraph moved(std::move(copied));
+    cout << "Tras mover la copia: " << moved.vertexCount() << " vertices, copia vacia: " << copied.empty() << endl;
+
+    try {
+        city.addVertex("Callao", 1);
+    } catch (const invalid_argument &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+    try {
+        city.addEdge(1, 99);
+    } catch (const out_of_range &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+
+    cout << "\n";
+    PrintColored(cout, "Pruebas para Graph dirigido (prerrequisitos)", Color::Yellow);
+    auto courses = BuildCourseGraph();
+    cout << courses;
+    PrintGraphStatus(courses);
+    cout << "Programacion II -> Estructuras: " << courses.hasEdge(3, 4)
+         << ", Estructuras -> Programacion II: " << courses.hasEdge(4, 3) << endl;
+    courses.removeVertex(4);
+    cout << "Tras eliminar Estructuras de Datos (y sus aristas entrantes y salientes): ";
+    PrintGraphStatus(courses);
+}
+
+template <typename Graph>
+void PrintSearch(const Graph &graph, const string &name, const SearchResult &result) {
+    cout << name << ": expandidos " << result.expanded << ", orden [";
+    for (size_t i = 0; i < result.order.size(); ++i)
+        cout << (i ? ", " : "") << VertexName(graph, result.order[i]);
+    cout << "]" << endl;
+    if (!result.path.empty())
+        cout << "  camino: " << PathText(graph, result.path) << " (costo " << result.cost << ")" << endl;
+}
+
+void DemoGraphSearch() {
+    cout << "\n";
+    PrintColored(cout, "Busquedas en Graph: BFS, DFS y A*", Color::Yellow);
+    CityGraph city = BuildCityGraph();
+
+    PrintSearch(city, "BFS desde Callao", BreadthFirstSearch(city, 1));
+    PrintSearch(city, "BFS Callao -> La Molina (menos aristas)", BreadthFirstSearch(city, 1, Ref(14)));
+    PrintSearch(city, "DFS desde Callao", DepthFirstSearch(city, 1));
+    PrintSearch(city, "DFS Callao -> La Molina (camino del arbol DFS)", DepthFirstSearch(city, 1, Ref(14)));
+
+    EventRecorder recorder;
+    auto astar    = AStarSearch(city, 1, 14, EuclideanHeuristic{}, recorder);
+    auto dijkstra = AStarSearch(city, 1, 14, ZeroHeuristic{});
+    PrintSearch(city, "A* Callao -> La Molina (euclidiana)", astar);
+    PrintSearch(city, "Dijkstra (A* con h = 0)", dijkstra);
+    cout << "Mismo costo: " << boolalpha << (astar.cost == dijkstra.cost)
+         << ", A* expande " << astar.expanded << " vs " << dijkstra.expanded << endl;
+
+    cout << "Primeros eventos de A*:" << endl;
+    for (size_t i = 0; i < min<size_t>(8, recorder.events().size()); ++i) {
+        const auto &event = recorder.events()[i];
+        cout << "  " << ToString(event.kind) << " " << VertexName(city, event.vertex);
+        if (event.from) cout << " desde " << VertexName(city, *event.from);
+        cout << " (costo " << event.cost << ")" << endl;
+    }
+    cout << "Total de eventos: " << recorder.events().size() << endl;
+
+    // Grilla con paredes: A* expande mucho menos que Dijkstra y que BFS
+    GridGraph grid = BuildGridGraph();
+    const Ref start = 1 * GridWidth + 1, goal = (GridHeight - 2) * GridWidth + (GridWidth - 2);
+    auto gridBfs      = BreadthFirstSearch(grid, start, goal);
+    auto gridDijkstra = AStarSearch(grid, start, goal, ZeroHeuristic{});
+    auto gridAStar    = AStarSearch(grid, start, goal);
+    cout << "\nGrilla " << GridWidth << "x" << GridHeight << " con paredes: ";
+    PrintGraphStatus(grid);
+    cout << "BFS: " << gridBfs.path.size() - 1 << " pasos, " << gridBfs.expanded << " expandidos" << endl;
+    cout << "Dijkstra: costo " << gridDijkstra.cost << ", " << gridDijkstra.expanded << " expandidos" << endl;
+    cout << "A*: costo " << gridAStar.cost << ", " << gridAStar.expanded << " expandidos" << endl;
+
+    // Grafo dirigido: la busqueda respeta el sentido de las aristas
+    auto courses = BuildCourseGraph();
+    PrintSearch(courses, "BFS desde Programacion I (dirigido)", BreadthFirstSearch(courses, 1));
+    auto back = BreadthFirstSearch(courses, 8, Ref(1));
+    cout << "Inteligencia Artificial -> Programacion I alcanzable: " << boolalpha << back.found << endl;
+
+    // Meta inalcanzable y pesos negativos
+    city.addVertex("Isla San Lorenzo", 99, CityGraph::Point{-3, 9});
+    cout << "A* hacia un vertice aislado, encontrado: " << AStarSearch(city, 1, 99).found << endl;
+    city.addEdge(99, 1, -1);
+    try {
+        AStarSearch(city, 1, 14);
+    } catch (const domain_error &e) {
+        cout << "Error esperado: " << e.what() << endl;
+    }
+}
+
+void DemoGraphConcurrency() {
+    cout << "\n";
+    PrintColored(cout, "Concurrencia en Graph: escritores agregan y quitan, lectores ejecutan BFS", Color::Yellow);
+    UndirectedGraph<TX> graph;
+    graph.addVertex(0, 0);
+
+    const Ref PerThread = 200;
+    atomic<bool>   writing{true};
+    atomic<size_t> searches{0};
+
+    vector<thread> readers;
+    for (TX r = 0; r < NThreads; ++r) {
+        readers.emplace_back([&] {
+            while (writing.load()) {
+                auto result = BreadthFirstSearch(graph, 0);
+                (void)result;
+                searches.fetch_add(1);
+            }
+        });
+    }
+
+    vector<thread> writers;
+    for (TX w = 0; w < NThreads; ++w) {
+        writers.emplace_back([&, w] {
+            const Ref base = 1 + Ref(w) * PerThread;
+            for (Ref i = 0; i < PerThread; ++i) {
+                graph.addVertex(TX(base + i), base + i);
+                graph.addEdge(0, base + i, 1.0);              // todos conectados al vertice 0
+                if (i > 0) graph.addEdge(base + i - 1, base + i, 1.0);
+            }
+            for (Ref i = 1; i < PerThread; i += 2)            // se quitan los impares
+                graph.removeVertex(base + i);
+        });
+    }
+
+    for (auto &writer : writers) writer.join();
+    writing.store(false);
+    for (auto &reader : readers) reader.join();
+
+    const size_t expectedVertices = 1 + size_t(NThreads) * size_t(PerThread / 2);
+    const size_t expectedEdges    = size_t(NThreads) * size_t(PerThread / 2);  // solo quedan las aristas al 0
+    auto reach = BreadthFirstSearch(graph, 0);
+    cout << NThreads << " escritores y " << NThreads << " lectores, " << searches.load() << " BFS concurrentes" << endl;
+    cout << "Vertices " << graph.vertexCount() << " (esperado " << expectedVertices << "), aristas "
+         << graph.edgeCount() << " (esperado " << expectedEdges << "), alcanzables desde 0: "
+         << reach.order.size() << ", valido: " << boolalpha << graph.isValid() << endl;
+}
+
+void DemoGraphVTK() {
+    cout << "\n";
+    PrintColored(cout, "Visualizacion de grafos con VTK", Color::Yellow);
+#ifdef AED_WITH_VTK
+    const bool interactive = VtkInteractiveRequested();
+    auto options = [&](const string &title, const string &png, bool labels, bool weights) {
+        GraphViewOptions o;
+        o.title = title;
+        o.pngPath = png;
+        o.interactive = interactive;
+        o.showLabels = labels;
+        o.showWeights = weights;
+        o.msPerStep = 120;
+        return o;
+    };
+
+    CityGraph city = BuildCityGraph();
+    ShowGraph(city, options("Distritos de Lima (posiciones ilustrativas, pesos en km)", "graph.png", true, true));
+    auto courses = BuildCourseGraph();
+    ShowGraph(courses, options("Grafo dirigido de prerrequisitos (layout automatico)", "graph_directed.png", true, false));
+
+    auto lima = VisualizeAStar(city, 1, 14, options("A* Callao -> La Molina", "graph_astar_lima.png", true, true));
+    cout << "A* en el mapa: " << PathText(city, lima.path) << " (costo " << lima.cost << ")" << endl;
+
+    GridGraph grid = BuildGridGraph();
+    const Ref start = 1 * GridWidth + 1, goal = (GridHeight - 2) * GridWidth + (GridWidth - 2);
+    auto bfs   = VisualizeBFS(grid, start, goal, options("BFS en una grilla con paredes", "graph_bfs.png", false, false));
+    auto dfs   = VisualizeDFS(grid, start, goal, options("DFS en una grilla con paredes", "graph_dfs.png", false, false));
+    auto astar = VisualizeAStar(grid, start, goal, options("A* (euclidiana) en una grilla con paredes", "graph_astar.png", false, false));
+    cout << "Grilla: BFS expande " << bfs.expanded << ", DFS " << dfs.expanded << ", A* " << astar.expanded << endl;
+
+    cout << "Imagenes generadas: graph.png, graph_directed.png, graph_astar_lima.png, graph_bfs.png, graph_dfs.png, graph_astar.png" << endl;
+    if (!interactive)
+        cout << "Para ver las animaciones paso a paso: AED_VTK_INTERACTIVE=1 ./build/main" << endl;
 #else
     cout << "VTK no disponible en este build. Compile con CMake (make cmake) para generar las imagenes." << endl;
 #endif
