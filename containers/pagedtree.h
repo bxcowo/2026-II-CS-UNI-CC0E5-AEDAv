@@ -8,6 +8,7 @@
  */
 
 #include <array>
+#include <atomic>
 #include <concepts>
 #include <cstdint>
 #include <cstring>
@@ -77,8 +78,16 @@ concept PagedNode = requires(Page page, const Page cpage, std::ostream& os, std:
  * recorrido de un mixin (que tiene @c m_mutex) impide que un escritor
  * modifique el arbol a mitad del recorrido.
  *
+ * **Preferencia de escritores.** El `std::shared_mutex` de glibc favorece a
+ * los lectores: con lectores continuos, un escritor podria esperar
+ * indefinidamente (inanicion). Por eso el escritor anuncia que espera en
+ * @c m_writersWaiting y los lectores nuevos aguardan (con `atomic::wait`) a que
+ * ese escritor tome el lock antes de pedir el suyo.
+ *
  * @c m_rw no es recursivo: dentro de un metodo que ya tiene el lock se usan las
- * versiones sin lock (checkInvariants(), clearUnlocked(), ...).
+ * versiones sin lock (checkInvariants(), clearUnlocked(), ...). Por la
+ * preferencia de escritores, un hilo tampoco debe pedir un segundo lock de
+ * lector mientras ya tiene uno.
  *
  * ### Persistencia binaria
  * Cabecera: etiqueta de 4 bytes (binaryTag()), version, orden, numero de
@@ -116,6 +125,7 @@ protected:
     size_t  m_size  = 0;                  ///< Numero de elementos.
     size_t  m_order = 3;                  ///< Orden (maximo de hijos o de entradas).
     mutable std::shared_mutex m_rw;       ///< Lectores/escritor.
+    mutable std::atomic<int>  m_writersWaiting{0};  ///< Escritores esperando m_rw.
 
     /// @param order orden ya validado por el arbol concreto.
     explicit BasePagedTree(size_t order) : m_order(order) {}
@@ -125,10 +135,22 @@ protected:
 
     BasePagedTree& operator=(const BasePagedTree&) = delete;
 
-    /// Toma el lock de lector.
-    ReadLock  readLock()  const { return ReadLock(m_rw); }
-    /// Toma el lock de escritor (m_mutex y luego m_rw).
-    WriteLock writeLock() const { return WriteLock{std::unique_lock(m_mutex), std::unique_lock(m_rw)}; }
+    /// Toma el lock de lector; antes cede el paso a un escritor que este esperando.
+    ReadLock readLock() const {
+        for (int waiting; (waiting = m_writersWaiting.load()) > 0; )
+            m_writersWaiting.wait(waiting);
+        return ReadLock(m_rw);
+    }
+
+    /// Toma el lock de escritor (m_mutex y luego m_rw) con preferencia sobre lectores nuevos.
+    WriteLock writeLock() const {
+        std::unique_lock core(m_mutex);
+        m_writersWaiting.fetch_add(1);
+        std::unique_lock rw(m_rw);
+        if (m_writersWaiting.fetch_sub(1) == 1)
+            m_writersWaiting.notify_all();
+        return WriteLock{std::move(core), std::move(rw)};
+    }
 
     /// Libera todas las paginas. Requiere el lock de escritor.
     void clearUnlocked() {
