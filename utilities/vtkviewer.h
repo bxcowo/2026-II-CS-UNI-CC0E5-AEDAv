@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -45,6 +46,20 @@
 #include <vtkViewTheme.h>
 #include <vtkWindowToImageFilter.h>
 
+#include "../types.h"
+
+/**
+ * @name Tipos de la API de VTK
+ * VTK recibe enteros y tiempos con tipos fijos; estos aliases les dan nombre.
+ * Las magnitudes geometricas usan Real (types.h).
+ * @{
+ */
+using Pixel      = int;            ///< Tamanos y posiciones en pantalla, tamano de fuente.
+using VtkInt     = int;            ///< Valores de vtkIntArray e ids de timers.
+using Millis     = unsigned long;  ///< Duracion en milisegundos (timers de VTK).
+using VtkEventId = unsigned long;  ///< Id de evento en los callbacks de VTK.
+/** @} */
+
 /**
  * @defgroup visualization Visualizacion
  * @brief Visor VTK de arboles (grafo nodo-enlace) y de rectangulos del R-tree.
@@ -58,8 +73,8 @@ struct VtkViewOptions {
     std::string title;              ///< Titulo dibujado en la ventana.
     std::string pngPath;            ///< Si no esta vacio, se guarda un PNG.
     bool        interactive = false;///< true para abrir una ventana interactiva.
-    int         width  = 1400;      ///< Ancho en pixeles.
-    int         height = 900;       ///< Alto en pixeles.
+    Pixel       width  = 1400;      ///< Ancho en pixeles.
+    Pixel       height = 900;       ///< Alto en pixeles.
 };
 
 /**
@@ -70,13 +85,13 @@ struct VtkViewOptions {
  * `AED_VTK_INTERACTIVE=1 ./main` ademas abren las ventanas.
  */
 inline bool VtkInteractiveRequested() {
-    const char* value = std::getenv("AED_VTK_INTERACTIVE");
+    const auto* value = std::getenv("AED_VTK_INTERACTIVE");
     return value && std::string(value) == "1";
 }
 
 /// Colores RGB por nivel (0 = hojas). @ingroup visualization
-inline const std::array<unsigned char, 3>& VtkLevelColor(size_t level) {
-    static const std::array<std::array<unsigned char, 3>, 6> kPalette = {{
+inline const std::array<std::uint8_t, 3>& VtkLevelColor(size_t level) {
+    static const std::array<std::array<std::uint8_t, 3>, 6> kPalette = {{
         {{ 46, 134, 193}},  // azul
         {{231,  76,  60}},  // rojo
         {{ 39, 174,  96}},  // verde
@@ -90,7 +105,7 @@ inline const std::array<unsigned char, 3>& VtkLevelColor(size_t level) {
 namespace vtkviewer_detail {
 
 /// Agrega un titulo en la esquina superior izquierda.
-inline void AddTitle(vtkRenderer* renderer, const std::string& title, int height) {
+inline void AddTitle(vtkRenderer* renderer, const std::string& title, Pixel height) {
     if (title.empty()) return;
     vtkNew<vtkTextActor> text;
     text->SetInput(title.c_str());
@@ -161,7 +176,7 @@ void ShowTreeGraph(const Tree& tree, VtkViewOptions options, Labeler labeler = n
         const Page* parent;
         size_t      depth;
         std::string label;
-        double      x = 0;
+        Real      x = 0;
     };
     std::vector<Item> items;
     tree.forEachPage([&](const Page& page, size_t depth, const Page* parent) {
@@ -173,20 +188,20 @@ void ShowTreeGraph(const Tree& tree, VtkViewOptions options, Labeler labeler = n
     if (items.empty()) return;
 
     // Hojas de izquierda a derecha (el preorden las visita en ese orden)
-    constexpr double kCharWidth = 1.0, kGap = 3.0;
-    double cursor = 0;
+    constexpr Real kCharWidth = 1.0, kGap = 3.0;
+    Real cursor = 0;
     size_t maxDepth = 0;
     for (auto& item : items) {
         maxDepth = std::max(maxDepth, item.depth);
         if (item.page->childCount() != 0) continue;
-        const double width = kCharWidth * double(item.label.size());
+        const Real width = kCharWidth * Real(item.label.size());
         item.x = cursor + width / 2;
         cursor += width + kGap;
     }
     // Separacion vertical proporcional al ancho para que el dibujo no quede aplastado
-    const double kLevelGap = std::max(6.0, cursor * 0.35 / double(maxDepth + 1));
+    const Real kLevelGap = std::max(6.0, cursor * 0.35 / Real(maxDepth + 1));
     // ~10 px por caracter con la fuente de 15 pt: se ensancha la ventana si no alcanza
-    options.width = std::max(options.width, int(cursor * 10.0) + 160);
+    options.width = std::max(options.width, Pixel(cursor * 10.0) + 160);
 
     // Paginas internas centradas sobre sus hijos (de abajo hacia arriba)
     std::unordered_map<const Page*, size_t> index;
@@ -194,8 +209,8 @@ void ShowTreeGraph(const Tree& tree, VtkViewOptions options, Labeler labeler = n
     for (size_t i = items.size(); i-- > 0; ) {
         const Page* page = items[i].page;
         if (page->childCount() == 0) continue;
-        const double first = items[index[page->child(0)]].x;
-        const double last  = items[index[page->child(page->childCount() - 1)]].x;
+        const Real first = items[index[page->child(0)]].x;
+        const Real last  = items[index[page->child(page->childCount() - 1)]].x;
         items[i].x = (first + last) / 2;
     }
 
@@ -210,9 +225,9 @@ void ShowTreeGraph(const Tree& tree, VtkViewOptions options, Labeler labeler = n
 
     for (const auto& item : items) {
         graph->AddVertex();
-        points->InsertNextPoint(item.x, -kLevelGap * double(item.depth), 0.0);
+        points->InsertNextPoint(item.x, -kLevelGap * Real(item.depth), 0.0);
         labels->InsertNextValue(item.label);
-        depths->InsertNextValue(int(item.depth));
+        depths->InsertNextValue(VtkInt(item.depth));
     }
     for (size_t i = 0; i < items.size(); ++i) {
         if (!items[i].parent) continue;
@@ -248,7 +263,7 @@ void ShowTreeGraph(const Tree& tree, VtkViewOptions options, Labeler labeler = n
 
     vtkNew<vtkLookupTable> vertexColors;
     vertexColors->SetNumberOfTableValues(vtkIdType(maxDepth + 1));
-    vertexColors->SetRange(0, double(std::max<size_t>(maxDepth, 1)));
+    vertexColors->SetRange(0, Real(std::max<size_t>(maxDepth, 1)));
     for (size_t d = 0; d <= maxDepth; ++d) {
         const auto& rgb = VtkLevelColor(maxDepth - d);
         vertexColors->SetTableValue(vtkIdType(d), rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0);
@@ -284,9 +299,9 @@ void ShowTreeGraph(const Tree& tree, VtkViewOptions options, Labeler labeler = n
 
     // Camara ortografica ajustada al rectangulo del contenido (ResetCamera usa la
     // esfera envolvente y deja mucho espacio vacio en arboles anchos)
-    const double contentWidth  = std::max(cursor, 1.0);
-    const double contentHeight = kLevelGap * double(maxDepth);
-    const double aspect        = double(options.width) / double(options.height);
+    const Real contentWidth  = std::max(cursor, 1.0);
+    const Real contentHeight = kLevelGap * Real(maxDepth);
+    const Real aspect        = Real(options.width) / Real(options.height);
     vtkCamera* camera = view->GetRenderer()->GetActiveCamera();
     camera->ParallelProjectionOn();
     camera->SetFocalPoint(contentWidth / 2, -contentHeight / 2, 0.0);
@@ -328,9 +343,9 @@ void ShowRTreeBoxes(const Tree& tree, const VtkViewOptions& options) {
     });
     if (entries.empty()) return;
 
-    auto coord = [&](const Box& box, bool high, size_t d, size_t level) -> double {
-        if (d < Dim) return double(high ? box.hi[d] : box.lo[d]);
-        if constexpr (Dim == 1) if (d == 1) return double(level);
+    auto coord = [&](const Box& box, bool high, size_t d, size_t level) -> Real {
+        if (d < Dim) return Real(high ? box.hi[d] : box.lo[d]);
+        if constexpr (Dim == 1) if (d == 1) return Real(level);
         return 0.0;
     };
 
@@ -349,15 +364,15 @@ void ShowRTreeBoxes(const Tree& tree, const VtkViewOptions& options) {
 
             if constexpr (Dim >= 3) {
                 vtkIdType id[8];
-                for (int c = 0; c < 8; ++c)
+                for (size_t c = 0; c < 8; ++c)
                     id[c] = points->InsertNextPoint(coord(b, c & 1, 0, level), coord(b, c & 2, 1, level), coord(b, c & 4, 2, level));
-                static const int kEdges[12][2] = {{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
+                static constexpr std::array<std::array<size_t, 2>, 12> kEdges{{{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}}};
                 for (const auto& e : kEdges) {
                     vtkIdType line[2] = {id[e[0]], id[e[1]]};
                     cells->InsertNextCell(2, line);
                 }
             } else {
-                const double z = objects ? 0.0 : 0.001 * double(level);
+                const Real z = objects ? 0.0 : 0.001 * Real(level);
                 vtkIdType id[4];
                 id[0] = points->InsertNextPoint(coord(b, false, 0, level), coord(b, false, 1, level), z);
                 id[1] = points->InsertNextPoint(coord(b, true,  0, level), coord(b, false, 1, level), z);
@@ -389,7 +404,7 @@ void ShowRTreeBoxes(const Tree& tree, const VtkViewOptions& options) {
             actor->GetProperty()->SetOpacity(Dim < 3 ? 0.35 : 0.8);
             actor->GetProperty()->SetLineWidth(1.0);
         } else {
-            actor->GetProperty()->SetLineWidth(1.5f + 1.5f * float(level));
+            actor->GetProperty()->SetLineWidth(1.5 + 1.5 * Real(level));
         }
         renderer->AddActor(actor);
     }
@@ -403,7 +418,7 @@ void ShowRTreeBoxes(const Tree& tree, const VtkViewOptions& options) {
         text->GetTextProperty()->SetColor(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0);
         text->GetTextProperty()->SetFontSize(16);
         text->GetTextProperty()->BoldOn();
-        text->SetDisplayPosition(16, 16 + int(level) * 22);
+        text->SetDisplayPosition(16, 16 + Pixel(level) * 22);
         renderer->AddActor2D(text);
     }
     vtkviewer_detail::AddTitle(renderer, options.title, options.height);

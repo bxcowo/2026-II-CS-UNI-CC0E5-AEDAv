@@ -23,6 +23,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -63,14 +64,14 @@
 struct GraphViewOptions : VtkViewOptions {
     bool showLabels  = true;   ///< Mostrar el valor de cada vertice.
     bool showWeights = true;   ///< Mostrar el peso de cada arista.
-    int  msPerStep   = 250;    ///< Milisegundos por evento en la animacion.
+    Millis msPerStep = 250;    ///< Milisegundos por evento en la animacion.
 };
 
 /**
  * @brief Estado de un vertice durante la animacion de una busqueda.
  * @ingroup visualization
  */
-enum class GraphVertexState : int {
+enum class GraphVertexState : VtkInt {
     Unvisited = 0,  ///< Gris: aun no alcanzado.
     Frontier  = 1,  ///< Amarillo: en la frontera (cola, pila o cola de prioridad).
     Current   = 2,  ///< Rojo: el que se esta expandiendo.
@@ -82,7 +83,7 @@ enum class GraphVertexState : int {
  * @brief Estado de una arista durante la animacion.
  * @ingroup visualization
  */
-enum class GraphEdgeState : int {
+enum class GraphEdgeState : VtkInt {
     Normal = 0,  ///< Gris.
     Tree   = 1,  ///< Naranja: arista por la que se alcanzo un vertice (arbol de busqueda).
     Path   = 2   ///< Verde: arista del camino final.
@@ -91,8 +92,8 @@ enum class GraphEdgeState : int {
 namespace graphviewer_detail {
 
 /// Colores RGB de cada GraphVertexState.
-inline const std::array<std::array<double, 3>, 5>& VertexColors() {
-    static const std::array<std::array<double, 3>, 5> kColors = {{
+inline const std::array<std::array<Real, 3>, 5>& VertexColors() {
+    static const std::array<std::array<Real, 3>, 5> kColors = {{
         {{0.78, 0.78, 0.78}}, {{0.98, 0.78, 0.10}}, {{0.90, 0.25, 0.20}},
         {{0.20, 0.45, 0.78}}, {{0.15, 0.68, 0.35}},
     }};
@@ -100,8 +101,8 @@ inline const std::array<std::array<double, 3>, 5>& VertexColors() {
 }
 
 /// Colores RGB de cada GraphEdgeState.
-inline const std::array<std::array<double, 3>, 3>& EdgeColors() {
-    static const std::array<std::array<double, 3>, 3> kColors = {{
+inline const std::array<std::array<Real, 3>, 3>& EdgeColors() {
+    static const std::array<std::array<Real, 3>, 3> kColors = {{
         {{0.70, 0.70, 0.70}}, {{0.95, 0.58, 0.12}}, {{0.15, 0.68, 0.35}},
     }};
     return kColors;
@@ -109,10 +110,10 @@ inline const std::array<std::array<double, 3>, 3>& EdgeColors() {
 
 /// Tabla de colores categorica para estados 0..n-1.
 template <size_t N>
-vtkSmartPointer<vtkLookupTable> MakeLookupTable(const std::array<std::array<double, 3>, N>& colors) {
+vtkSmartPointer<vtkLookupTable> MakeLookupTable(const std::array<std::array<Real, 3>, N>& colors) {
     auto table = vtkSmartPointer<vtkLookupTable>::New();
     table->SetNumberOfTableValues(vtkIdType(N));
-    table->SetRange(0, double(N - 1));
+    table->SetRange(0, Real(N - 1));
     for (size_t i = 0; i < N; ++i)
         table->SetTableValue(vtkIdType(i), colors[i][0], colors[i][1], colors[i][2]);
     table->Build();
@@ -132,7 +133,7 @@ struct GraphScene {
     std::map<Ref, std::string>               labels;      ///< Texto de cada vertice.
     std::vector<vtkIdType>                   arrowOfEdge; ///< Celda de arista -> punto de flecha (-1 si no hay).
     std::optional<Ref>                       current;     ///< Vertice en expansion.
-    double                                   radius = 1;  ///< Radio de los vertices.
+    Real                                   radius = 1;  ///< Radio de los vertices.
 
     vtkNew<vtkPoints>    points;        ///< Posiciones de los vertices.
     vtkNew<vtkPolyData>  vertexData;    ///< Vertices (puntos con estado).
@@ -164,12 +165,12 @@ struct GraphScene {
     }
 
     /// Cambia el estado del vertice @p ref.
-    void setState(Ref ref, GraphVertexState s) { vertexState->SetValue(vertexId.at(ref), int(s)); }
+    void setState(Ref ref, GraphVertexState s) { vertexState->SetValue(vertexId.at(ref), VtkInt(s)); }
 
     /// Cambia el estado de la arista @p id (y de su flecha).
     void setEdge(vtkIdType id, GraphEdgeState s) {
-        edgeState->SetValue(id, int(s));
-        if (arrowOfEdge[size_t(id)] >= 0) arrowState->SetValue(arrowOfEdge[size_t(id)], int(s));
+        edgeState->SetValue(id, VtkInt(s));
+        if (arrowOfEdge[size_t(id)] >= 0) arrowState->SetValue(arrowOfEdge[size_t(id)], VtkInt(s));
     }
 
     /// Indice de la arista u -> v (o -1).
@@ -180,8 +181,8 @@ struct GraphScene {
 };
 
 /// Agrega un texto 2D en la posicion de pantalla (x, y).
-inline void AddText(vtkRenderer* renderer, const std::string& text, int x, int y, int size,
-                    const std::array<double, 3>& rgb, bool bold = true) {
+inline void AddText(vtkRenderer* renderer, const std::string& text, Pixel x, Pixel y, Pixel size,
+                    const std::array<Real, 3>& rgb, bool bold = true) {
     vtkNew<vtkTextActor> actor;
     actor->SetInput(text.c_str());
     actor->GetTextProperty()->SetFontSize(size);
@@ -192,7 +193,7 @@ inline void AddText(vtkRenderer* renderer, const std::string& text, int x, int y
 }
 
 /// Etiquetas de texto (un vtkStringArray) en los puntos de @p data.
-inline void AddLabels(vtkRenderer* renderer, vtkPolyData* data, int fontSize, const std::array<double, 3>& rgb) {
+inline void AddLabels(vtkRenderer* renderer, vtkPolyData* data, Pixel fontSize, const std::array<Real, 3>& rgb) {
     vtkNew<vtkLabeledDataMapper> mapper;
     mapper->SetInputData(data);
     mapper->SetLabelModeToLabelFieldData();
@@ -218,23 +219,23 @@ template <typename Graph>
 std::unique_ptr<GraphScene> BuildScene(const Graph& graph, const GraphViewOptions& options) {
     auto scene = std::make_unique<GraphScene>();
 
-    struct VertexInfo { Ref ref; std::string label; std::optional<std::array<double, 3>> pos; };
-    struct EdgeInfo   { Ref u, v; double weight; };
+    struct VertexInfo { Ref ref; std::string label; std::optional<std::array<Real, 3>> pos; };
+    struct EdgeInfo   { Ref u, v; Real weight; };
     std::vector<VertexInfo> vertices;
     std::vector<EdgeInfo>   edges;
 
     graph.forEachVertex([&](const auto& node, const auto& pos) {
         std::ostringstream text;
         text << node.getValue();
-        std::optional<std::array<double, 3>> p;
+        std::optional<std::array<Real, 3>> p;
         if (pos) {
-            std::array<double, 3> xyz{0, 0, 0};
+            std::array<Real, 3> xyz{0, 0, 0};
             for (size_t d = 0; d < std::min<size_t>(3, pos->size()); ++d) xyz[d] = (*pos)[d];
             p = xyz;
         }
         vertices.push_back({node.getRef(), text.str(), p});
     });
-    graph.forEachEdge([&](Ref u, Ref v, auto w) { edges.push_back({u, v, double(w)}); });
+    graph.forEachEdge([&](Ref u, Ref v, auto w) { edges.push_back({u, v, Real(w)}); });
 
     for (size_t i = 0; i < vertices.size(); ++i) {
         scene->vertexId[vertices[i].ref] = vtkIdType(i);
@@ -259,33 +260,33 @@ std::unique_ptr<GraphScene> BuildScene(const Graph& graph, const GraphViewOption
         layout->Update();
         vtkPoints* laidOut = layout->GetOutput()->GetPoints();
         for (vtkIdType i = 0; i < vtkIdType(vertices.size()); ++i) {
-            double p[3];
+            Real p[3];
             laidOut->GetPoint(i, p);
             scene->points->InsertNextPoint(p[0] * 100.0, p[1] * 100.0, 0.0);
         }
     }
 
     // Radio de los vertices: proporcional al dibujo y menor que la arista mas corta
-    double bounds[6] = {0, 1, 0, 1, 0, 0};
+    Real bounds[6] = {0, 1, 0, 1, 0, 0};
     if (!vertices.empty()) scene->points->GetBounds(bounds);
-    const double diagonal = std::max(1e-9, std::hypot(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]));
-    double shortest = std::numeric_limits<double>::infinity();
+    const Real diagonal = std::max(1e-9, std::hypot(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4]));
+    Real shortest = std::numeric_limits<Real>::infinity();
     for (const auto& e : edges) {
         if (e.u == e.v) continue;
-        double a[3], b[3];
+        Real a[3], b[3];
         scene->points->GetPoint(scene->vertexId[e.u], a);
         scene->points->GetPoint(scene->vertexId[e.v], b);
         shortest = std::min(shortest, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
     }
     scene->radius = std::min(0.025 * diagonal, std::isfinite(shortest) ? 0.28 * shortest : 0.025 * diagonal);
-    const double r = scene->radius;
+    const Real r = scene->radius;
 
     // Vertices
     vtkNew<vtkCellArray> vertexCells;
     scene->vertexState->SetName("state");
     for (vtkIdType i = 0; i < vtkIdType(vertices.size()); ++i) {
         vertexCells->InsertNextCell(1, &i);
-        scene->vertexState->InsertNextValue(int(GraphVertexState::Unvisited));
+        scene->vertexState->InsertNextValue(VtkInt(GraphVertexState::Unvisited));
     }
     scene->vertexData->SetPoints(scene->points);
     scene->vertexData->SetVerts(vertexCells);
@@ -307,28 +308,28 @@ std::unique_ptr<GraphScene> BuildScene(const Graph& graph, const GraphViewOption
     for (const auto& e : edges) {
         const vtkIdType ids[2] = {scene->vertexId[e.u], scene->vertexId[e.v]};
         const vtkIdType cell = lines->InsertNextCell(2, ids);
-        scene->edgeState->InsertNextValue(int(GraphEdgeState::Normal));
+        scene->edgeState->InsertNextValue(VtkInt(GraphEdgeState::Normal));
         scene->edgeId[{e.u, e.v}] = cell;
         if (!Graph::isDirected()) scene->edgeId[{e.v, e.u}] = cell;
 
-        double a[3], b[3];
+        Real a[3], b[3];
         scene->points->GetPoint(ids[0], a);
         scene->points->GetPoint(ids[1], b);
-        const double dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-        const double length = std::hypot(dx, dy, dz);
+        const Real dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+        const Real length = std::hypot(dx, dy, dz);
 
         vtkIdType arrow = -1;
         if (Graph::isDirected() && length > 0) {
-            const double back = 1.05 * r / length;
+            const Real back = 1.05 * r / length;
             arrow = arrowPoints->InsertNextPoint(b[0] - dx * back, b[1] - dy * back, b[2] - dz * back);
             arrowDirections->InsertNextTuple3(dx / length, dy / length, dz / length);
-            scene->arrowState->InsertNextValue(int(GraphEdgeState::Normal));
+            scene->arrowState->InsertNextValue(VtkInt(GraphEdgeState::Normal));
         }
         scene->arrowOfEdge.push_back(arrow);
 
         if (options.showWeights && length > 0) {
             // Al lado de la mitad de la arista, desplazado en la normal
-            const double nx = -dy / length, ny = dx / length;
+            const Real nx = -dy / length, ny = dx / length;
             weightPoints->InsertNextPoint((a[0] + b[0]) / 2 + nx * 0.9 * r, (a[1] + b[1]) / 2 + ny * 0.9 * r, (a[2] + b[2]) / 2);
             std::ostringstream text;
             text << std::setprecision(3) << e.weight;
@@ -427,7 +428,7 @@ std::unique_ptr<GraphScene> BuildScene(const Graph& graph, const GraphViewOption
         vtkNew<vtkStringArray> labelTexts;
         labelTexts->SetName("label");
         for (const auto& v : vertices) {
-            double p[3];
+            Real p[3];
             scene->points->GetPoint(scene->vertexId[v.ref], p);
             labelPoints->InsertNextPoint(p[0], p[1] + 1.9 * r, p[2]);
             labelTexts->InsertNextValue(v.label);
@@ -452,9 +453,9 @@ std::unique_ptr<GraphScene> BuildScene(const Graph& graph, const GraphViewOption
     scene->status->SetDisplayPosition(16, options.height - 68);
     scene->renderer->AddActor2D(scene->status);
 
-    static const char* kNames[] = {"sin visitar", "frontera", "actual", "cerrado", "camino"};
-    for (int s = 0; s < 5; ++s)
-        AddText(scene->renderer, std::string("● ") + kNames[s], 16, 16 + (4 - s) * 22, 15, VertexColors()[size_t(s)]);
+    static constexpr std::array<std::string_view, 5> kNames = {"sin visitar", "frontera", "actual", "cerrado", "camino"};
+    for (size_t s = 0; s < kNames.size(); ++s)
+        AddText(scene->renderer, "● " + std::string(kNames[s]), 16, 16 + Pixel(kNames.size() - 1 - s) * 22, 15, VertexColors()[s]);
 
     scene->renderer->ResetCamera();
     scene->renderer->GetActiveCamera()->Zoom(0.92);
@@ -475,7 +476,7 @@ inline void ApplySearchEvent(GraphScene& scene, const SearchEvent& event, size_t
     const Ref v = event.vertex;
     auto treeEdgeTo = [&](Ref target, Ref from) {
         auto old = scene.treeEdge.find(target);
-        if (old != scene.treeEdge.end() && scene.edgeState->GetValue(old->second) == int(GraphEdgeState::Tree))
+        if (old != scene.treeEdge.end() && scene.edgeState->GetValue(old->second) == VtkInt(GraphEdgeState::Tree))
             scene.setEdge(old->second, GraphEdgeState::Normal);
         const vtkIdType id = scene.edge(from, target);
         if (id >= 0) {
@@ -532,12 +533,12 @@ struct AnimationState {
     GraphScene*                     scene  = nullptr;  ///< Escena animada.
     const std::vector<SearchEvent>* events = nullptr;  ///< Eventos a reproducir.
     size_t                          next   = 0;        ///< Siguiente evento.
-    int                             timer  = 0;        ///< Id del timer repetitivo.
+    VtkInt                          timer  = 0;        ///< Id del timer repetitivo.
     std::string                     pngPath;           ///< PNG del estado final (opcional).
 };
 
 /// Callback del timer: aplica un evento por tick y al final guarda el PNG.
-inline void OnAnimationTick(vtkObject*, unsigned long, void* clientData, void*) {
+inline void OnAnimationTick(vtkObject*, VtkEventId, void* clientData, void*) {
     auto* state = static_cast<AnimationState*>(clientData);
     const size_t total = state->events->size();
     if (state->next < total) {
@@ -593,7 +594,7 @@ void AnimateSearch(const Graph& graph, const std::vector<SearchEvent>& events, c
     // Halo en el origen (primer evento) y en la meta (ultimo vertice del camino)
     vtkNew<vtkPoints> markers;
     auto mark = [&](Ref ref) {
-        double p[3];
+        Real p[3];
         scene->points->GetPoint(scene->vertexId.at(ref), p);
         markers->InsertNextPoint(p);
     };
@@ -622,7 +623,7 @@ void AnimateSearch(const Graph& graph, const std::vector<SearchEvent>& events, c
     tick->SetCallback(graphviewer_detail::OnAnimationTick);
     tick->SetClientData(&state);
     scene->interactor->AddObserver(vtkCommand::TimerEvent, tick);
-    state.timer = scene->interactor->CreateRepeatingTimer(unsigned(std::max(1, options.msPerStep)));
+    state.timer = scene->interactor->CreateRepeatingTimer(std::max<Millis>(1, options.msPerStep));
     scene->interactor->Start();
 }
 
