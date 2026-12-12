@@ -1,0 +1,47 @@
+# Doxygen configuration for the B+ tree, R-tree and graph implementation.
+PROJECT_NAME           = "AEDAv - B+ Tree, R-tree y Graph"
+PROJECT_BRIEF          = "Estructuras paginadas, persistencia, concurrencia y búsquedas en grafos"
+OUTPUT_DIRECTORY       = docs
+OUTPUT_LANGUAGE        = Spanish
+INPUT_ENCODING         = UTF-8
+MARKDOWN_SUPPORT       = YES
+
+INPUT                  = docs/mainpage.md \
+                         containers/pagedtree.h \
+                         containers/keyedpage.h \
+                         containers/bplustree.h \
+                         containers/rtree.h \
+                         containers/graph.h \
+                         containers/graphsearch.h \
+                         utilities/binaryio.h \
+                         utilities/geometry.h \
+                         utilities/rwlock.h \
+                         utilities/vtkviewer.h \
+                         utilities/graphviewer.h
+FILE_PATTERNS          = *.h *.md
+RECURSIVE              = NO
+USE_MDFILE_AS_MAINPAGE = docs/mainpage.md
+IMAGE_PATH             = docs/images
+
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = YES
+HIDE_UNDOC_MEMBERS     = NO
+INHERIT_DOCS            = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_LOGFILE           = docs/doxygen-warnings.log
+QUIET                  = YES
+
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+GENERATE_LATEX         = NO
+SOURCE_BROWSER         = YES
+
+HAVE_DOT               = YES
+CLASS_GRAPH            = YES
+GROUP_GRAPHS           = YES
+TEMPLATE_RELATIONS     = YES
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES

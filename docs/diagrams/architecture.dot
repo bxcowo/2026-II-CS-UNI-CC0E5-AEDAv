@@ -1,0 +1,61 @@
+digraph AdvancedStructures {
+    graph [
+        rankdir=LR,
+        bgcolor="white",
+        pad="0.25",
+        nodesep="0.45",
+        ranksep="0.75",
+        splines=polyline,
+        fontname="DejaVu Sans",
+        label="Arquitectura: B+ Tree, R-tree y Graph",
+        labelloc=t,
+        fontsize=20
+    ];
+    node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, margin="0.16,0.10", color="#455a64", penwidth=1.4];
+    edge [fontname="DejaVu Sans", fontsize=9, color="#546e7a", arrowsize=0.8];
+
+    subgraph cluster_trees {
+        label="Árboles paginados";
+        color="#90a4ae";
+        style="rounded";
+        BasePagedTree [label="BasePagedTree\nraíz · tamaño · orden", fillcolor="#eceff1"];
+        BPlusTree [label="BaseBPlusTree\nseparadores + hojas enlazadas", fillcolor="#c8e6c9", color="#2e7d32"];
+        RTree [label="BaseRTree\nobjetos + MBR", fillcolor="#bbdefb", color="#1565c0"];
+        KeyedPage [label="KeyedPage\nslots · splits · rebalanceo", fillcolor="#e8f5e9", color="#2e7d32"];
+        RTreePage [label="RTreePage\nrectángulos · hijos · niveles", fillcolor="#e3f2fd", color="#1565c0"];
+        BasePagedTree -> BPlusTree [label="base"];
+        BasePagedTree -> RTree [label="base"];
+        BPlusTree -> KeyedPage [label="usa"];
+        RTree -> RTreePage [label="usa"];
+    }
+
+    subgraph cluster_graph {
+        label="Grafo ponderado";
+        color="#b39ddb";
+        style="rounded";
+        BaseGraph [label="BaseGraph\nmapa de vértices + adyacencias", fillcolor="#ede7f6", color="#6a1b9a"];
+        BFS [label="BFS\ncola FIFO", fillcolor="#f3e5f5", color="#6a1b9a"];
+        DFS [label="DFS\npila explícita", fillcolor="#f3e5f5", color="#6a1b9a"];
+        AStar [label="A*\ncola de prioridad: g + h", fillcolor="#f3e5f5", color="#6a1b9a"];
+        Events [label="SearchEvent\nEventRecorder", fillcolor="#fff3e0", color="#ef6c00"];
+        GraphViewer [label="GraphViewer\nreproduce eventos", fillcolor="#ffe0b2", color="#ef6c00"];
+        BaseGraph -> BFS [label="recorre"];
+        BaseGraph -> DFS [label="recorre"];
+        BaseGraph -> AStar [label="recorre"];
+        BFS -> Events;
+        DFS -> Events;
+        AStar -> Events;
+        Events -> GraphViewer;
+    }
+
+    RWLock [label="WriterPreferringRWLock\nlectores / escritor", fillcolor="#fff9c4", color="#f9a825"];
+    BinaryIO [label="BinaryIO\nformatos binarios", fillcolor="#fce4ec", color="#c2185b"];
+    VTK [label="VTK\nvisores y PNG", fillcolor="#ffe0b2", color="#ef6c00"];
+
+    RWLock -> BasePagedTree [label="sincroniza"];
+    RWLock -> BaseGraph [label="sincroniza"];
+    BinaryIO -> BasePagedTree [label="serializa"];
+    BinaryIO -> BaseGraph [label="serializa"];
+    GraphViewer -> VTK;
+    RTree -> VTK [label="ShowRTreeBoxes"];
+}

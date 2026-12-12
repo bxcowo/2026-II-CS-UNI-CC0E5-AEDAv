@@ -1,0 +1,37 @@
+digraph RTreeInsertion {
+    graph [
+        rankdir=TB,
+        bgcolor="white",
+        pad="0.25",
+        nodesep="0.35",
+        ranksep="0.48",
+        splines=polyline,
+        fontname="DejaVu Sans",
+        label="Inserción de una entrada en BaseRTree",
+        labelloc=t,
+        fontsize=20
+    ];
+    node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, margin="0.16,0.10", color="#455a64", penwidth=1.4];
+    edge [fontname="DejaVu Sans", fontsize=9, color="#546e7a", arrowsize=0.8];
+
+    Start [label="insert(box, ref)", fillcolor="#e3f2fd", color="#1565c0"];
+    Root [label="¿árbol vacío?\ncrear hoja raíz", fillcolor="#eceff1"];
+    Choose [label="chooseSubtree(box)\nmenor ampliación del MBR\nempate: menor área", fillcolor="#bbdefb", color="#1565c0"];
+    Leaf [label="append(box, ref)\nen la hoja elegida", fillcolor="#c8e6c9", color="#2e7d32"];
+    Overflow [shape=diamond, label="¿página supera M?", fillcolor="#fff9c4", color="#f9a825"];
+    Split [label="splitPage\nQuadraticSplit o LinearSplit", fillcolor="#ede7f6", color="#6a1b9a"];
+    Adjust [label="adjustTree\nrecalcular MBR hacia la raíz", fillcolor="#e3f2fd", color="#1565c0"];
+    ParentOverflow [shape=diamond, label="¿se desbordó\nel padre?", fillcolor="#fff9c4", color="#f9a825"];
+    NewRoot [label="crear nueva raíz\ncon los dos MBR", fillcolor="#ffe0b2", color="#ef6c00"];
+    Done [label="insertado; tamaño actualizado", fillcolor="#c8e6c9", color="#2e7d32"];
+
+    Start -> Root -> Choose -> Leaf -> Overflow;
+    Overflow -> Adjust [label="no"];
+    Overflow -> Split [label="sí"];
+    Split -> Adjust;
+    Adjust -> ParentOverflow;
+    ParentOverflow -> Split [label="sí: propagar split"];
+    ParentOverflow -> NewRoot [label="sí, la raíz"];
+    ParentOverflow -> Done [label="no"];
+    NewRoot -> Done;
+}

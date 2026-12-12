@@ -1,0 +1,45 @@
+digraph GraphSearch {
+    graph [
+        rankdir=LR,
+        bgcolor="white",
+        pad="0.25",
+        nodesep="0.38",
+        ranksep="0.60",
+        splines=polyline,
+        fontname="DejaVu Sans",
+        label="Búsquedas de grafos: algoritmo separado de la visualización",
+        labelloc=t,
+        fontsize=20
+    ];
+    node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=11, margin="0.16,0.10", color="#455a64", penwidth=1.4];
+    edge [fontname="DejaVu Sans", fontsize=9, color="#546e7a", arrowsize=0.8];
+
+    GraphStore [label="BaseGraph\nwithReadLock", fillcolor="#ede7f6", color="#6a1b9a"];
+    subgraph cluster_algorithms {
+        label="Algoritmos puros: resultado + eventos";
+        style="rounded";
+        color="#b39ddb";
+        BFS [label="BreadthFirstSearch\ncola · mínimo de aristas", fillcolor="#e1bee7", color="#6a1b9a"];
+        DFS [label="DepthFirstSearch\npila · árbol DFS", fillcolor="#e1bee7", color="#6a1b9a"];
+        AStar [label="AStarSearch\nprioridad g + h", fillcolor="#e1bee7", color="#6a1b9a"];
+        Result [label="SearchResult\norden · padres · distancias · camino", fillcolor="#e8eaf6", color="#3949ab"];
+        Events [label="SearchEvent\nDiscover · Visit · Relax · Path", fillcolor="#fff3e0", color="#ef6c00"];
+        BFS -> Result;
+        DFS -> Result;
+        AStar -> Result;
+        BFS -> Events;
+        DFS -> Events;
+        AStar -> Events;
+    }
+
+    Recorder [label="EventRecorder\nalmacena pasos", fillcolor="#fff3e0", color="#ef6c00"];
+    Animate [label="AnimateSearch\nreproduce eventos", fillcolor="#ffe0b2", color="#ef6c00"];
+    Viewer [label="VTK\ncolores · PNG · ventana", fillcolor="#ffcc80", color="#ef6c00"];
+
+    GraphStore -> BFS [label="vecinos"];
+    GraphStore -> DFS [label="vecinos"];
+    GraphStore -> AStar [label="vecinos + pesos"];
+    Events -> Recorder;
+    Recorder -> Animate;
+    Animate -> Viewer;
+}
