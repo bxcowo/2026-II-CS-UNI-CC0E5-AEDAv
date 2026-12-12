@@ -253,7 +253,7 @@ protected:
         if (previous) previous->m_next = nullptr;
     }
 
-    const char* binaryTag() const override { return "BPT1"; }
+    std::string_view binaryTag() const override { return "BPT1"; }
 
 private:
     static void linkLeaves(PagePtr page, PagePtr& previous) {

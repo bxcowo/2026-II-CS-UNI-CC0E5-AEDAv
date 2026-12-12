@@ -10,7 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <string_view>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -57,7 +57,7 @@ struct GraphEdge {
 template <typename V, typename W, size_t Dim>
 struct GraphVertex {
     using Node  = GeneralNode<V>;            ///< Valor y Ref del vertice.
-    using Point = std::array<double, Dim>;   ///< Posicion en Dim dimensiones.
+    using Point = std::array<Real, Dim>;     ///< Posicion en Dim dimensiones.
 
     Node                       node;  ///< Valor del vertice; su Ref es el id.
     std::optional<Point>       pos;   ///< Posicion (para A* y para dibujar).
@@ -107,7 +107,7 @@ public:
  * @tparam Directed true para un grafo dirigido.
  * @tparam Dim      dimension de las posiciones opcionales de los vertices.
  */
-template <typename V, typename W = double, bool Directed = false, size_t Dim = 2>
+template <typename V, typename W = Real, bool Directed = false, size_t Dim = 2>
 struct GraphTraits {
     static_assert(std::is_arithmetic_v<W>, "GraphTraits: el peso debe ser numerico");
 
@@ -150,11 +150,11 @@ template <typename Traits>
 using Graph = BaseGraph<Traits, Callable, Applicable, Searchable, Printable, Readable>;
 
 /// Grafo no dirigido. @ingroup graphs
-template <typename V, typename W = double, size_t Dim = 2>
+template <typename V, typename W = Real, size_t Dim = 2>
 using UndirectedGraph = Graph<GraphTraits<V, W, false, Dim>>;
 
 /// Grafo dirigido. @ingroup graphs
-template <typename V, typename W = double, size_t Dim = 2>
+template <typename V, typename W = Real, size_t Dim = 2>
 using DirectedGraph = Graph<GraphTraits<V, W, true, Dim>>;
 
 /**
@@ -231,7 +231,7 @@ protected:
     WriteLock writeLock() const { return WriteLock{std::unique_lock(m_mutex), std::unique_lock(m_rw)}; }
 
     /// Vertice @p ref o excepcion; requiere algun lock.
-    static Vertex& at(VertexMap& vertices, Ref ref, const char* where) {
+    static Vertex& at(VertexMap& vertices, Ref ref, std::string_view where) {
         auto it = vertices.find(ref);
         if (it == vertices.end())
             throw std::out_of_range(std::string(where) + ": el vertice " + std::to_string(ref) + " no existe");
@@ -558,15 +558,15 @@ public:
         const std::ios_base::fmtflags flags = os.flags();
         const std::streamsize precision = os.precision();
         os.flags(std::ios_base::dec);
-        os.precision(std::numeric_limits<double>::max_digits10);
+        os.precision(std::numeric_limits<Real>::max_digits10);
 
-        os << "graph " << int(directed) << ' ' << dimension << ' ' << m_vertices.size() << ' ' << m_edges << '\n';
+        os << "graph " << size_t(directed) << ' ' << dimension << ' ' << m_vertices.size() << ' ' << m_edges << '\n';
         for (const auto& [ref, vertex] : m_vertices) {
             os << "v " << ref << ' ';
             graph_detail::WriteText(os, vertex.node.getValue());
-            os << ' ' << int(vertex.pos.has_value());
+            os << ' ' << size_t(vertex.pos.has_value());
             if (vertex.pos)
-                for (double c : *vertex.pos) os << ' ' << c;
+                for (Real c : *vertex.pos) os << ' ' << c;
             os << '\n';
         }
         forEachEdgeUnlocked([&](Ref u, Ref v, Weight w) { os << "e " << u << ' ' << v << ' ' << w << '\n'; });
@@ -586,7 +586,7 @@ public:
      */
     void load(std::istream& is) {
         std::string word;
-        int fileDirected = 0;
+        size_t fileDirected = 0;
         size_t dim = 0, vertexTotal = 0, edgeTotal = 0;
         if (!(is >> word >> fileDirected >> dim >> vertexTotal >> edgeTotal) || word != "graph")
             throw std::runtime_error("Graph::load: cabecera invalida");
@@ -600,14 +600,14 @@ public:
                 if (word == "v") {
                     Ref ref{};
                     value_type value{};
-                    int hasPos = 0;
+                    size_t hasPos = 0;
                     is >> ref;
                     graph_detail::ReadText(is, value);
                     is >> hasPos;
                     std::optional<Point> pos;
                     if (hasPos) {
                         Point p{};
-                        for (double& c : p) is >> c;
+                        for (Real& c : p) is >> c;
                         pos = p;
                     }
                     if (!is || !vertices.emplace(ref, Vertex{Node(value, ref), pos, {}}).second)
@@ -685,8 +685,8 @@ public:
      * @ingroup persistence
      */
     void loadBinary(std::istream& is) {
-        char tag[4];
-        if (!is.read(tag, 4) || std::memcmp(tag, "GRF1", 4) != 0)
+        std::string tag(4, '\0');
+        if (!is.read(tag.data(), 4) || tag != "GRF1")
             throw std::runtime_error("Graph::loadBinary: el archivo no es de tipo GRF1");
 
         std::uint32_t version = 0, dim = 0, valueSize = 0, weightSize = 0;

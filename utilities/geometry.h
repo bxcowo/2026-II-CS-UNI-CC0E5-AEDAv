@@ -14,6 +14,8 @@
 #include <ostream>
 #include <type_traits>
 
+#include "../types.h"
+
 /**
  * @defgroup geometry Geometria
  * @brief Tipos geometricos usados por el R-tree.
@@ -60,18 +62,18 @@ struct Rect {
     }
 
     /// Longitud del lado en la dimension @p d.
-    double extent(size_t d) const { return double(hi[d]) - double(lo[d]); }
+    Real extent(size_t d) const { return Real(hi[d]) - Real(lo[d]); }
 
     /// Area (o volumen): producto de los lados.
-    double area() const {
-        double result = 1.0;
+    Real area() const {
+        Real result = 1.0;
         for (size_t d = 0; d < Dim; ++d) result *= extent(d);
         return result;
     }
 
     /// Margen: suma de los lados (criterio del R*-tree).
-    double margin() const {
-        double result = 0.0;
+    Real margin() const {
+        Real result = 0.0;
         for (size_t d = 0; d < Dim; ++d) result += extent(d);
         return result;
     }
@@ -90,7 +92,7 @@ struct Rect {
     void expand(const Rect& other) { *this = merged(other); }
 
     /// Cuanto aumenta el area si el rectangulo debe cubrir tambien a @p other.
-    double enlargement(const Rect& other) const { return merged(other).area() - area(); }
+    Real enlargement(const Rect& other) const { return merged(other).area() - area(); }
 
     /// true si comparten al menos un punto (los bordes cuentan).
     bool overlaps(const Rect& other) const {
@@ -107,9 +109,9 @@ struct Rect {
     }
 
     /// Centro del rectangulo.
-    std::array<double, Dim> center() const {
-        std::array<double, Dim> c{};
-        for (size_t d = 0; d < Dim; ++d) c[d] = (double(lo[d]) + double(hi[d])) / 2.0;
+    std::array<Real, Dim> center() const {
+        std::array<Real, Dim> c{};
+        for (size_t d = 0; d < Dim; ++d) c[d] = (Real(lo[d]) + Real(hi[d])) / 2.0;
         return c;
     }
 
@@ -126,7 +128,7 @@ struct Rect {
 
     /// Lee `<lo... hi...>`; las esquinas se normalizan con box().
     friend std::istream& operator>>(std::istream& is, Rect& r) {
-        char open = 0, close = 0;
+        std::istream::char_type open{}, close{};
         Point a{}, b{};
         is >> open;
         for (size_t d = 0; d < Dim; ++d) is >> a[d];

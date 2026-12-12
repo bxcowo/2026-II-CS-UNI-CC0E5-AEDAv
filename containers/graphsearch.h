@@ -22,6 +22,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -41,7 +42,7 @@ enum class SearchEventKind : std::uint8_t {
 };
 
 /// Nombre del tipo de evento en espanol. @ingroup graphs
-inline const char* ToString(SearchEventKind kind) {
+inline std::string_view ToString(SearchEventKind kind) {
     switch (kind) {
         case SearchEventKind::Discover: return "descubrir";
         case SearchEventKind::Visit:    return "visitar";
@@ -60,7 +61,7 @@ struct SearchEvent {
     SearchEventKind    kind;      ///< Tipo de paso.
     Ref                vertex;    ///< Vertice afectado.
     std::optional<Ref> from;      ///< Vertice desde el que se llego (arista from -> vertex).
-    double             cost = 0;  ///< Distancia en saltos (BFS/DFS) o costo acumulado g (A*).
+    Real               cost = 0;  ///< Distancia en saltos (BFS/DFS) o costo acumulado g (A*).
 };
 
 /**
@@ -71,9 +72,9 @@ struct SearchResult {
     bool                  found = false;  ///< true si se llego a la meta (o, sin meta, siempre).
     std::vector<Ref>      order;          ///< Vertices en el orden en que se expandieron.
     std::map<Ref, Ref>    parent;         ///< Padre de cada vertice alcanzado (arbol de busqueda).
-    std::map<Ref, double> distance;       ///< Saltos (BFS), profundidad (DFS) o costo g (A*).
+    std::map<Ref, Real>   distance;       ///< Saltos (BFS), profundidad (DFS) o costo g (A*).
     std::vector<Ref>      path;           ///< Camino desde el origen hasta la meta (vacio si no hay).
-    double                cost = 0;       ///< Costo del camino: saltos (BFS/DFS) o suma de pesos (A*).
+    Real                  cost = 0;       ///< Costo del camino: saltos (BFS/DFS) o suma de pesos (A*).
     size_t                expanded = 0;   ///< Vertices expandidos.
 };
 
@@ -108,7 +109,7 @@ public:
 struct ZeroHeuristic {
     /// Siempre 0.
     template <typename Graph>
-    double operator()(const Graph&, Ref, Ref) const { return 0.0; }
+    Real operator()(const Graph&, Ref, Ref) const { return 0.0; }
 };
 
 /**
@@ -121,11 +122,11 @@ struct ZeroHeuristic {
 struct EuclideanHeuristic {
     /// Distancia euclidiana (se llama con el lock de lector del grafo tomado).
     template <typename Graph>
-    double operator()(const Graph& graph, Ref u, Ref goal) const {
+    Real operator()(const Graph& graph, Ref u, Ref goal) const {
         const auto& a = graph.positionUnlocked(u);
         const auto& b = graph.positionUnlocked(goal);
         if (!a || !b) return 0.0;
-        double sum = 0.0;
+        Real sum = 0.0;
         for (size_t d = 0; d < a->size(); ++d) sum += ((*a)[d] - (*b)[d]) * ((*a)[d] - (*b)[d]);
         return std::sqrt(sum);
     }
@@ -149,7 +150,7 @@ void BuildPath(SearchResult& result, Ref source, Ref goal, Observer& observer) {
 
 /// Lanza std::out_of_range si @p ref no esta en el grafo.
 template <typename Graph>
-void RequireVertex(const Graph& graph, Ref ref, const char* where) {
+void RequireVertex(const Graph& graph, Ref ref, std::string_view where) {
     if (!graph.containsUnlocked(ref))
         throw std::out_of_range(std::string(where) + ": el vertice " + std::to_string(ref) + " no existe");
 }
@@ -294,7 +295,7 @@ SearchResult DepthFirstSearch(const Graph& graph, Ref source, std::optional<Ref>
  * @param graph     grafo (BaseGraph); se recorre con su lock de lector tomado.
  * @param source    vertice de origen.
  * @param goal      vertice meta.
- * @param heuristic invocable `double(const Graph&, Ref u, Ref goal)`; por defecto EuclideanHeuristic.
+ * @param heuristic invocable `Real(const Graph&, Ref u, Ref goal)`; por defecto EuclideanHeuristic.
  * @param observer  invocable `void(const SearchEvent&)`.
  * @throws std::out_of_range si el origen o la meta no existen.
  * @throws std::domain_error si el grafo tiene algun peso negativo.
@@ -312,7 +313,7 @@ SearchResult AStarSearch(const Graph& graph, Ref source, Ref goal, Heuristic heu
 
         SearchResult result;
         // (f, orden de llegada, g, vertice): menor f primero y, si empatan, el mas antiguo
-        using Entry = std::tuple<double, std::uint64_t, double, Ref>;
+        using Entry = std::tuple<Real, std::uint64_t, Real, Ref>;
         std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> open;
         std::set<Ref> closed;
         std::uint64_t arrival = 0;
@@ -338,7 +339,7 @@ SearchResult AStarSearch(const Graph& graph, Ref source, Ref goal, Heuristic heu
             }
 
             for (const auto& edge : graph.outEdgesUnlocked(u)) {
-                const double tentative = g + double(edge.weight);
+                const Real tentative = g + Real(edge.weight);
                 auto known = result.distance.find(edge.to);
                 const bool first = known == result.distance.end();
                 if (!first && tentative >= known->second) continue;

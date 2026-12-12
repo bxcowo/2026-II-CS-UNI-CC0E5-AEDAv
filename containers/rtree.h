@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -273,8 +274,8 @@ struct SplitCommon {
             }
 
             const size_t next = pickNext(group, cover);
-            const double d0 = cover[0].enlargement(boxes[next]);
-            const double d1 = cover[1].enlargement(boxes[next]);
+            const Real d0 = cover[0].enlargement(boxes[next]);
+            const Real d1 = cover[1].enlargement(boxes[next]);
             std::uint8_t g;
             if (d0 != d1)                             g = d0 < d1 ? 0 : 1;
             else if (cover[0].area() != cover[1].area()) g = cover[0].area() < cover[1].area() ? 0 : 1;
@@ -300,16 +301,16 @@ struct SplitCommon {
  */
 struct QuadraticSplit {
     /// Nombre para mostrar en las demos.
-    static constexpr const char* name = "cuadratico";
+    static constexpr std::string_view name = "cuadratico";
 
     /// Devuelve el grupo (0 o 1) de cada una de las M + 1 entradas.
     template <typename Box>
     static std::vector<std::uint8_t> partition(const std::vector<Box>& boxes, size_t minFill) {
         size_t seedA = 0, seedB = 1;
-        double worst = -std::numeric_limits<double>::infinity();
+        Real worst = -std::numeric_limits<Real>::infinity();
         for (size_t i = 0; i < boxes.size(); ++i) {
             for (size_t j = i + 1; j < boxes.size(); ++j) {
-                const double waste = boxes[i].merged(boxes[j]).area() - boxes[i].area() - boxes[j].area();
+                const Real waste = boxes[i].merged(boxes[j]).area() - boxes[i].area() - boxes[j].area();
                 if (waste > worst) { worst = waste; seedA = i; seedB = j; }
             }
         }
@@ -317,10 +318,10 @@ struct QuadraticSplit {
         return SplitCommon::distribute(boxes, seedA, seedB, minFill,
             [&](const std::vector<std::uint8_t>& group, const Box* cover) {
                 size_t best = 0;
-                double preference = -1.0;
+                Real preference = -1.0;
                 for (size_t i = 0; i < boxes.size(); ++i) {
                     if (group[i] != 2) continue;
-                    const double diff = std::abs(cover[0].enlargement(boxes[i]) - cover[1].enlargement(boxes[i]));
+                    const Real diff = std::abs(cover[0].enlargement(boxes[i]) - cover[1].enlargement(boxes[i]));
                     if (diff > preference) { preference = diff; best = i; }
                 }
                 return best;
@@ -340,28 +341,28 @@ struct QuadraticSplit {
  */
 struct LinearSplit {
     /// Nombre para mostrar en las demos.
-    static constexpr const char* name = "lineal";
+    static constexpr std::string_view name = "lineal";
 
     /// Devuelve el grupo (0 o 1) de cada una de las M + 1 entradas.
     template <typename Box>
     static std::vector<std::uint8_t> partition(const std::vector<Box>& boxes, size_t minFill) {
         size_t seedA = 0, seedB = 1;
-        double bestSeparation = -std::numeric_limits<double>::infinity();
+        Real bestSeparation = -std::numeric_limits<Real>::infinity();
 
         for (size_t d = 0; d < Box::dimension; ++d) {
             size_t highestLow = 0, lowestHigh = 0;
-            double minLow = double(boxes[0].lo[d]), maxHigh = double(boxes[0].hi[d]);
+            Real minLow = Real(boxes[0].lo[d]), maxHigh = Real(boxes[0].hi[d]);
             for (size_t i = 1; i < boxes.size(); ++i) {
                 if (boxes[i].lo[d] > boxes[highestLow].lo[d]) highestLow = i;
                 if (boxes[i].hi[d] < boxes[lowestHigh].hi[d]) lowestHigh = i;
-                minLow  = std::min(minLow,  double(boxes[i].lo[d]));
-                maxHigh = std::max(maxHigh, double(boxes[i].hi[d]));
+                minLow  = std::min(minLow,  Real(boxes[i].lo[d]));
+                maxHigh = std::max(maxHigh, Real(boxes[i].hi[d]));
             }
             if (highestLow == lowestHigh) continue;
 
-            const double width = maxHigh - minLow;
-            const double separation = double(boxes[highestLow].lo[d]) - double(boxes[lowestHigh].hi[d]);
-            const double normalized = width > 0 ? separation / width : 0.0;
+            const Real width = maxHigh - minLow;
+            const Real separation = Real(boxes[highestLow].lo[d]) - Real(boxes[lowestHigh].hi[d]);
+            const Real normalized = width > 0 ? separation / width : 0.0;
             if (normalized > bestSeparation) {
                 bestSeparation = normalized;
                 seedA = lowestHigh;
@@ -473,12 +474,12 @@ protected:
         PagePtr page = m_root;
         while (page->m_level > level) {
             size_t best = 0;
-            double bestGrowth = std::numeric_limits<double>::infinity();
-            double bestArea   = std::numeric_limits<double>::infinity();
+            Real bestGrowth = std::numeric_limits<Real>::infinity();
+            Real bestArea   = std::numeric_limits<Real>::infinity();
             for (size_t i = 0; i < page->m_count; ++i) {
                 const Box& mbr = page->m_keys[i].getValue();
-                const double growth = mbr.enlargement(box);
-                const double area   = mbr.area();
+                const Real growth = mbr.enlargement(box);
+                const Real area   = mbr.area();
                 if (growth < bestGrowth || (growth == bestGrowth && area < bestArea)) {
                     best = i;
                     bestGrowth = growth;
@@ -639,7 +640,7 @@ protected:
         return checkPage(m_root, nullptr, total) && total == m_size;
     }
 
-    const char* binaryTag() const override { return "RTR1"; }
+    std::string_view binaryTag() const override { return "RTR1"; }
 
     /// Search generico: poda por solapamiento con la ventana y visita las hojas que cumplen @p match.
     template <typename Match, typename Visit>
@@ -788,9 +789,9 @@ public:
      * Es una medida de calidad: cuanto menor, menos solapamiento y espacio
      * muerto, y mas eficiente la busqueda.
      */
-    double coverage() const {
+    Real coverage() const {
         auto lock = this->readLock();
-        double total = 0.0;
+        Real total = 0.0;
         this->visitInternal(m_root, total);
         return total;
     }
@@ -807,7 +808,7 @@ public:
     }
 
 private:
-    static void visitInternal(PagePtr page, double& total) {
+    static void visitInternal(PagePtr page, Real& total) {
         if (!page || page->m_isLeaf) return;
         for (size_t i = 0; i < page->m_count; ++i) {
             total += page->m_keys[i].getValue().area();
@@ -816,12 +817,12 @@ private:
     }
 };
 
-/// R-tree 2D de coordenadas double con split cuadratico. @ingroup trees
-template <typename T = double, size_t Dim = 2>
+/// R-tree 2D de coordenadas Real con split cuadratico. @ingroup trees
+template <typename T = Real, size_t Dim = 2>
 using QuadraticRTree = RTree<RTreeTraits<T, Dim, QuadraticSplit>>;
 
 /// R-tree con split lineal. @ingroup trees
-template <typename T = double, size_t Dim = 2>
+template <typename T = Real, size_t Dim = 2>
 using LinearRTree = RTree<RTreeTraits<T, Dim, LinearSplit>>;
 
 #endif // __RTREE_H__

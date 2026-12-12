@@ -19,6 +19,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -163,7 +164,7 @@ protected:
     virtual bool checkInvariants() const = 0;
 
     /// Etiqueta de 4 caracteres que identifica el tipo de arbol en el archivo binario.
-    virtual const char* binaryTag() const = 0;
+    virtual std::string_view binaryTag() const = 0;
 
     /**
      * @brief Copia profunda de @p another: la copia conserva la misma forma.
@@ -333,7 +334,7 @@ public:
      */
     void saveBinary(std::ostream& os) const {
         auto lock = readLock();
-        os.write(binaryTag(), 4);
+        os.write(binaryTag().data(), 4);
         WriteBinary(os, kBinaryVersion);
         WriteBinary(os, static_cast<std::uint64_t>(m_order));
         WriteBinary(os, static_cast<std::uint64_t>(m_size));
@@ -356,9 +357,9 @@ public:
      * @complexity O(n)
      */
     void loadBinary(std::istream& is) {
-        char tag[4];
-        if (!is.read(tag, 4) || std::memcmp(tag, binaryTag(), 4) != 0)
-            throw std::runtime_error(std::string("loadBinary: el archivo no es de tipo ") + binaryTag());
+        std::string tag(4, '\0');
+        if (!is.read(tag.data(), 4) || tag != binaryTag())
+            throw std::runtime_error("loadBinary: el archivo no es de tipo " + std::string(binaryTag()));
 
         std::uint32_t version = 0, valueSize = 0;
         std::uint64_t order = 0, count = 0;

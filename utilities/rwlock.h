@@ -34,7 +34,7 @@
  */
 class WriterPreferringRWLock {
     std::shared_mutex m_rw;
-    std::atomic<int>  m_writersWaiting{0};
+    std::atomic<size_t> m_writersWaiting{0};
 
 public:
     WriterPreferringRWLock() = default;
@@ -57,7 +57,7 @@ public:
 
     /// Lock compartido (lector); antes cede el paso a un escritor que este esperando.
     void lock_shared() {
-        for (int waiting; (waiting = m_writersWaiting.load()) > 0; )
+        for (size_t waiting; (waiting = m_writersWaiting.load()) > 0; )
             m_writersWaiting.wait(waiting);
         m_rw.lock_shared();
     }

@@ -42,12 +42,12 @@ struct BinaryIO {
 
     /// Escribe los bytes de @p value.
     static void write(std::ostream& os, const T& value) {
-        os.write(reinterpret_cast<const char*>(&value), sizeof(T));
+        os.write(reinterpret_cast<const std::ostream::char_type*>(&value), sizeof(T));
     }
 
     /// Lee @p value; lanza `std::runtime_error` si el stream se termina.
     static void read(std::istream& is, T& value) {
-        if (!is.read(reinterpret_cast<char*>(&value), sizeof(T)))
+        if (!is.read(reinterpret_cast<std::istream::char_type*>(&value), sizeof(T)))
             throw std::runtime_error("BinaryIO: fin de archivo inesperado");
     }
 };
