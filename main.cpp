@@ -12,6 +12,14 @@ int main() {
     // DemoLinkedList();
     // DemoHeap();
     // DemoBinaryTree();
-    DemoPointersToFunctions();
+    // DemoPointersToFunctions();
+    DemoBPlusTree();
+    DemoRTree();
+    DemoTreeConcurrency();
+    DemoTreeVTK();
+    DemoGraph();
+    DemoGraphSearch();
+    DemoGraphConcurrency();
+    DemoGraphVTK();
     return 0;
 }

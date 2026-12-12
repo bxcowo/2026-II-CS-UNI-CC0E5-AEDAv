@@ -10,5 +10,13 @@ void DemoLinkedList();
 void DemoHeap();
 void DemoBinaryTree();
 void DemoPointersToFunctions();
+void DemoBPlusTree();
+void DemoRTree();
+void DemoTreeConcurrency();
+void DemoTreeVTK();
+void DemoGraph();
+void DemoGraphSearch();
+void DemoGraphConcurrency();
+void DemoGraphVTK();
 
 #endif // __DEMOS_H__
