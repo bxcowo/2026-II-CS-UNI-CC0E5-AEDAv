@@ -51,7 +51,7 @@ void ModX(GeneralNode<T> &node, T x) {
 
 // Predicado generico para FirstThat/call: true si el valor del nodo es
 // mayor que 'threshold'. Generico en Node y T para servir tanto a
-// Vector<VectorAscTraits<TX>> (int) como a Vector<VectorAscTraits<string>>.
+// Vector<VectorAscTraits<TX>> (TX) como a Vector<VectorAscTraits<string>>.
 template <typename Node, typename T>
 bool IsGreaterThan(Node &node, T threshold) {
     return node.getValue() > threshold;
@@ -376,22 +376,22 @@ void DemoBinaryTree() {
     TestBinaryTree(tree, "binarytree.txt");
 }
 
-int suma(int a, int b)           {    return a+b;    }
-int resta(int a, int b)          {    return a-b;    }
-int multiplicacion(int a, int b) {    return a*b;    }
-int division(int a, int b)       {    return a/b;    }
+TX suma(TX a, TX b)           {    return a+b;    }
+TX resta(TX a, TX b)          {    return a-b;    }
+TX multiplicacion(TX a, TX b) {    return a*b;    }
+TX division(TX a, TX b)       {    return a/b;    }
 
 void DemoPointersToFunctions(){
     cout << "\n";
     PrintColored(cout, "Pruebas para Punteros a Funciones", Color::Yellow);
-    int (*pFunc1)(int,int) = &suma;
-    int x = 5, y = 10;
+    TX (*pFunc1)(TX,TX) = &suma;
+    TX x = 5, y = 10;
     cout << "Suma(1) de " << x << " y " << y << " es: " << pFunc1(x,y) << endl;
 
     auto pFunc2 = &suma;
     cout << "Suma de " << x << " y " << y << " es: " << pFunc2(x,y) << endl;
 
-    int ope;
+    TX ope;
     cout << "Ingrese operacion a realizar (0: suma, 1: resta, 2: multiplicacion, 3: division): ";
     cin >> ope;
     switch(ope){
@@ -403,14 +403,14 @@ void DemoPointersToFunctions(){
     }
     cout << "Suma (switch) de " << x << " y " << y << " es: " << pFunc1(x,y) << endl;
 
-    int (*vpf[4])(int,int) = {&suma, &resta, &multiplicacion, &division};
+    TX (*vpf[4])(TX,TX) = {&suma, &resta, &multiplicacion, &division};
     cout << "Ingrese operacion a realizar (0: suma, 1: resta, 2: multiplicacion, 3: division): ";
     cin >> ope;
-    int rpta = (*vpf[ope])(x,y);
+    TX rpta = (*vpf[ope])(x,y);
     cout << "Suma (vpf): " << rpta << endl;
 
-    using FuncPtr = int(*)(int,int);
-    map<int, FuncPtr> m1 = {
+    using FuncPtr = TX(*)(TX,TX);
+    map<TX, FuncPtr> m1 = {
         {0, &suma},
         {5, &resta},
         {8, &multiplicacion},

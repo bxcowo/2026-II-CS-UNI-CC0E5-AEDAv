@@ -9,17 +9,18 @@
 #include "BTree.h"
 #include <string>
 
-//const char * keys="CDAMPIWNBKEHOLJYQZFXVRTSGU";
-const char * keys1 = "D1XJ2xTg8zKL9AhijOPQcEowRSp0NbW567BUfCqrs4FdtYZakHIuvGV3eMylmn";
-const char * keys2 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const char * keys3 = "DYZakHIUwxVJ203ejOP9Qc8AdtuEop1XvTRghSNbW567BfiCqrs4FGMyzKLlmn";
+//const std::string keys="CDAMPIWNBKEHOLJYQZFXVRTSGU";
+const std::string keys1 = "D1XJ2xTg8zKL9AhijOPQcEowRSp0NbW567BUfCqrs4FdtYZakHIuvGV3eMylmn";
+const std::string keys2 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const std::string keys3 = "DYZakHIUwxVJ203ejOP9Qc8AdtuEop1XvTRghSNbW567BfiCqrs4FGMyzKLlmn";
 
 // convertir main DemoBTree
-const int BTreeSize = 3;
+const Index BTreeSize = 3;
 int main ()
 {
-       int result, i;
-       BTree <char> bt (BTreeSize);
+       bool result;
+       Index i;
+       BTree <std::string::value_type> bt (BTreeSize);
        for (i = 0; keys1[i]; i++)
        {
                //cout<<"Inserting "<<keys1[i]<<endl;
@@ -30,7 +31,7 @@ int main ()
        /*for (i = 0; keys2[i]; i++)
        {
                cout << "Searching " << keys2[i] << " ";
-               long ObjID = bt.Search(keys2[i]);
+               Ref ObjID = bt.Search(keys2[i]);
                if( ObjID != -1 )
                        cout << "Achei " << keys2[i] << " ID = " << ObjID << endl;
                else
@@ -60,14 +61,14 @@ int main ()
 
 
 
-/*const char * keys="CDAMPIWNBKEHOLJYQZFXVRTSGU";
-const char * keys2="CDAMPIWNBKEHOLJYQZFXVRTSGU";
-const int BTreeSize = 3;
-main (int argc, char * argv)
+/*const std::string keys="CDAMPIWNBKEHOLJYQZFXVRTSGU";
+const std::string keys2="CDAMPIWNBKEHOLJYQZFXVRTSGU";
+const Index BTreeSize = 3;
+int main ()
 {
-       //__int64 li;
-       BTree <__int64> bt (BTreeSize);
-       for (int i = 0; i < 1000000; i++)
+       //TXX li;
+       BTree <TXX> bt (BTreeSize);
+       for (Index i = 0; i < 1000000; i++)
        {
                //cout<<"Inserting "<<keys[i]<<endl;
                bt.Insert(i, i-1);
@@ -76,13 +77,13 @@ main (int argc, char * argv)
 
        for (i = 0; i < 1000; i++)
        {
-               __int64 key = 975000+(::rand()%50000);
-               //cout << "Searching " << (long)key << " ";
-               long ObjID = bt.Search(key);
+               TXX key = 975000+(::rand()%50000);
+               //cout << "Searching " << (Ref)key << " ";
+               Ref ObjID = bt.Search(key);
                if( ObjID != -1 )
-                       cout << "Achei " << (long)key << " ID = " << ObjID << endl;
+                       cout << "Achei " << (Ref)key << " ID = " << ObjID << endl;
                else
-                       cout <<"  Nao achei!" << (long)key << endl;
+                       cout <<"  Nao achei!" << (Ref)key << endl;
        }
        cout.flush();
 
@@ -91,19 +92,20 @@ main (int argc, char * argv)
 
 
 
-/*const int BTreeSize = 3;
-main (int argc, char * argv)
+/*const Index BTreeSize = 3;
+int main ()
 {
-       int result, i;
-       BTree <LONGLONG> bt(BTreeSize);
+       bool result;
+       Index i;
+       BTree <TXX> bt(BTreeSize);
        result = bt.Create ("ernesto3-string-btree-start.dat",ios::in|ios::out);
        if (!result) { cout<<"Please delete testbt.dat"<<endl;return 0; }
-       srand( (unsigned)time( NULL ) );
+       srand( static_cast<size_t>(time( NULL )) );
        LARGE_INTEGER key;
        for (i = 0; i < 1000000; i++)
        {
                //cout<<"Inserting "<<keys[i]<<endl;
-               char strTmp[50];
+               std::string strTmp;
                key.LowPart = rand();
                key.HighPart = rand();
                std::string str(strTmp);

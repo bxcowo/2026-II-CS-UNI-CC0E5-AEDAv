@@ -28,7 +28,7 @@ class BTree;*/
 //
 
 
-template <typename keyType, typename ObjIDType = long>
+template <typename keyType, typename ObjIDType = Ref>
 class BTree 
 // this is the full version of the BTree
 {
@@ -36,7 +36,7 @@ class BTree
        /*struct ObjectInfo
        {
                keyType first;
-               long    second;
+               ObjIDType second;
                ObjectInfo *&operator->() { return this; }
        };*/
 
@@ -50,17 +50,17 @@ public:
        typedef BTreePage::ObjectInfo      ObjectInfo;
 
 public:
-       BTree(int order = DEFAULT_BTREE_ORDER, bool unique = true);
+       BTree(Index order = DEFAULT_BTREE_ORDER, bool unique = true);
        ~BTree();
-       //int           Open (char * name, int mode);
-       //int           Create (char * name, int mode);
-       //int           Close ();
-       bool            Insert (const keyType key, const int ObjID);
-       bool            Remove (const keyType key, const int ObjID);
+       //Index         Open (std::string name, Index mode);
+       //Index         Create (std::string name, Index mode);
+       //Index         Close ();
+       bool            Insert (const keyType key, const ObjIDType ObjID);
+       bool            Remove (const keyType key, const ObjIDType ObjID);
        ObjIDType       Search (const keyType key);
-       long            size()  { return m_NumKeys; }
-       long            height() { return m_Height;      }
-       long            GetOrder() { return m_Order;     }
+       size_t          size()  { return m_NumKeys; }
+       Index           height() { return m_Height;      }
+       Index           GetOrder() { return m_Order;     }
 
        void            Print (ostream &os);
        void            ForEach( lpfnForEach2 lpfn, void *pExtra1 );
@@ -73,14 +73,14 @@ protected:
        //BTreePage * FindLeaf (const keyType key);
        // load a branch into memory down to the leaf with key
 
-       //BTreePage * Fetch(const int ObjID);
-       //int Store (BTreePage *);
+       //BTreePage * Fetch(const Index ObjID);
+       //Index Store (BTreePage *);
        BTreePage          m_Root;
-       int             m_Height;  // height of tree
-       int             m_Order;   // order of tree
-       long            m_NumKeys; // number of keys
+       Index           m_Height;  // height of tree
+       Index           m_Order;   // order of tree
+       size_t          m_NumKeys; // number of keys
        bool            m_Unique;  // Accept the elements only once ?
-       //int PoolSize;
+       //Index PoolSize;
        ///BTreePage ** Nodes; // pool of available nodes
        // Nodes[1] is level 1, etc. (see FindLeaf)
        // Nodes[Height-1] is leaf
@@ -97,9 +97,9 @@ protected:
 #include <iostream>
 //#include "mybuffer.h"
 
-const int MaxHeight = 5;
+const Index MaxHeight = 5;
 template <typename keyType, typename ObjIDType>
-BTree<keyType, ObjIDType>::BTree(int order, bool unique)
+BTree<keyType, ObjIDType>::BTree(Index order, bool unique)
                                : m_Unique(unique),
                                  m_Order(order),
                                  m_Root(2 * order  + 1, m_Unique),
@@ -115,7 +115,7 @@ BTree<keyType, ObjIDType>::~BTree()
 }
 
 template <typename keyType, typename ObjIDType>
-bool BTree<keyType, ObjIDType>::Insert(const keyType key, const int ObjID)
+bool BTree<keyType, ObjIDType>::Insert(const keyType key, const ObjIDType ObjID)
 {
        bt_ErrorCode error = m_Root.Insert(key, ObjID);
        if( error == bt_duplicate )
@@ -130,7 +130,7 @@ bool BTree<keyType, ObjIDType>::Insert(const keyType key, const int ObjID)
 }
 
 template <typename keyType, typename ObjIDType>
-bool BTree<keyType, ObjIDType>::Remove (const keyType key, const int ObjID)
+bool BTree<keyType, ObjIDType>::Remove (const keyType key, const ObjIDType ObjID)
 {
        bt_ErrorCode error = m_Root.Remove(key, ObjID);
        if( error == bt_duplicate || error == bt_nofound )

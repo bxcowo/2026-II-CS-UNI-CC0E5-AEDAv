@@ -4,8 +4,11 @@
 using TX = int;
 using TXX = long long;
 using Ref = long long;
-// Magnitudes reales: coordenadas, pesos, costos, areas y distancias
+/// Magnitudes reales: coordenadas, pesos, costos, areas y distancias.
 using Real = double;
+/// Posiciones, cantidades y niveles con signo dentro de las paginas del BTree
+/// (sus recorridos bajan hasta -1, por eso no se usa size_t).
+using Index = int;
 
 // Crear el tipo CW como char si estamos en architectura de 16 bits
 // pero como wchar_t si estamos en 32 o 64 bits. Esto permite que el mismo
