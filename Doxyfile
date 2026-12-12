@@ -7,6 +7,7 @@ INPUT_ENCODING         = UTF-8
 MARKDOWN_SUPPORT       = YES
 
 INPUT                  = docs/mainpage.md \
+                         types.h \
                          containers/pagedtree.h \
                          containers/keyedpage.h \
                          containers/bplustree.h \

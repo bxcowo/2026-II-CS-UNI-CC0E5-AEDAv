@@ -12,6 +12,30 @@ Esta documentación cubre exclusivamente tres estructuras del repositorio: el á
 
 \image html architecture_graphviz.png "Arquitectura de B+ Tree, R-tree y Graph generada con Graphviz"
 
+## Tipos y aliases
+
+El código no escribe tipos primitivos (`int`, `double`, `char`, ...) directamente: usa aliases con nombre, `size_t` para tamaños e índices, y tipos de la librería estándar. Los primitivos solo aparecen en la definición de cada alias y en `int main()`, que el estándar de C++ exige.
+
+| Alias | Definición | Dónde está | Uso |
+|---|---|---|---|
+| `TX` | `int` | `types.h` | Valor de prueba de las estructuras en demos y pruebas |
+| `TXX` | `long long` | `types.h` | Entero amplio (claves grandes, generadores de prueba) |
+| `Ref` | `long long` | `types.h` | Identificador de cada elemento (y de cada vértice) |
+| `Real` | `double` | `types.h` | Coordenadas, pesos, costos, áreas y distancias |
+| `Index` | `int` | `types.h` | Posiciones, cantidades y niveles con signo en las páginas del `BTree` (sus bucles bajan hasta -1) |
+| `CW` | `wchar_t` o `char` | `types.h` | Carácter según la arquitectura |
+| `Pixel` | `int` | `utilities/vtkviewer.h` | Tamaños y posiciones en pantalla, tamaño de fuente |
+| `VtkInt` | `int` | `utilities/vtkviewer.h` | Valores de `vtkIntArray` e ids de timers de VTK |
+| `Millis` | `unsigned long` | `utilities/vtkviewer.h` | Duración de cada paso de la animación |
+| `VtkEventId` | `unsigned long` | `utilities/vtkviewer.h` | Id de evento en los callbacks de VTK |
+
+Además:
+
+- Los parámetros de plantilla usan `Real` por defecto: `Rect<T = Real, Dim>`, `QuadraticRTree<T = Real, Dim>` y `Graph<V, W = Real, ...>`.
+- Los textos fijos (etiquetas binarias `BPT1`/`RTR1`, nombres de split, eventos de búsqueda) son `std::string_view`.
+- Los bytes de la persistencia binaria se leen y escriben con `std::istream::char_type` / `std::ostream::char_type`, y las cabeceras usan los enteros de ancho fijo `std::uint8_t`, `std::uint32_t` y `std::uint64_t`.
+- Se mantienen `bool` (condiciones y banderas) y `size_t` (tamaños, órdenes, índices y la dimensión `Dim`).
+
 ## Árbol B+
 
 Los valores se almacenan en las hojas; las páginas internas contienen separadores. Las hojas se conectan con `m_prev` y `m_next`, lo que permite recorrerlas en orden y ejecutar `range(lo, hi, visit)` en `O(log n + k)`.
@@ -72,9 +96,12 @@ Las búsquedas de grafos y las consultas de rango/espaciales mantienen el lock d
 Desde la raíz del repositorio:
 
 ```bash
+make run                                  # demos en consola (sin VTK)
+make vtk                                  # build con CMake y VTK; genera los PNG
+AED_VTK_INTERACTIVE=1 ./build/main        # ademas abre las ventanas interactivas
 g++ -std=c++23 -Wall -Wextra -Wpedantic -pthread tests/advanced_structures.cpp -o advanced_structures
 ./advanced_structures
-doxygen Doxyfile
+make docs                                 # equivale a: doxygen Doxyfile
 ```
 
-La salida HTML se genera en `docs/html/index.html`. Para los visores interactivos se requiere VTK; las imágenes de esta documentación se pueden consultar sin compilar el visor.
+La salida HTML se genera en `docs/html/index.html`. Para los visores interactivos se requiere VTK 9; las imágenes de esta documentación se pueden consultar sin compilar el visor.
