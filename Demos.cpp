@@ -399,7 +399,7 @@ void DemoPointersToFunctions(){
     };
     cout << "Ingrese operacion a realizar (0: suma, 5: resta, 8: multiplicacion, 9: division): ";
     cin >> ope;
-    rpta = m[ope](x,y);
+    rpta = m1[ope](x,y);
     cout << "Suma (map): " << rpta << endl;
 
     enum OPE_TYPE {
@@ -416,6 +416,6 @@ void DemoPointersToFunctions(){
     };
     cout << "Ingrese operacion a realizar (" << OPE_TYPE::SUMA << ": suma, " << OPE_TYPE::RESTA << ": resta, " << OPE_TYPE::MULTIPLICACION << ": multiplicacion, " << OPE_TYPE::DIVISION << ": division): ";
     cin >> ope;
-    rpta = m2[ope](x,y);
+    rpta = m2[static_cast<OPE_TYPE>(ope)](x,y);
     cout << "Suma (map con enum): " << rpta << endl;
 }
